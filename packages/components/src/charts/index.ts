@@ -11,9 +11,11 @@ export * from "./variant-time-profile";
 export {
   type CaseSort,
   type CaseTimeCurve,
+  type GapDistribution,
   type InMemoryVariant,
   inMemoryVariantTiming,
   matchVariant,
+  type StepDistribution,
   type StepTimeStats,
   type VariantPageRequest,
   type VariantProfileRequest,

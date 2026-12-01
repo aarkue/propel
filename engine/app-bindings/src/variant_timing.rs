@@ -26,6 +26,513 @@ pub struct StepTimeStats {
     pub mean_ms: f64,
 }
 
+/// Histograms at one step of a variant. All share the profile's `histogram_bins` equal bins over
+/// `[0, histogram_top_ms]`. See `docs/proposals/variant-timing-histograms.md`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StepDistribution {
+    /// Cases per bin of the time since case start.
+    pub elapsed: Vec<u32>,
+    /// Cases above `histogram_top_ms`.
+    pub elapsed_above: u32,
+    /// `elapsed` in `histogram_fine_bins` bins, for the kernel density curve.
+    pub elapsed_fine: Vec<u32>,
+    /// The values in bins of `elapsed` with fewer than `singles_below` cases, ascending: those in
+    /// bins below the chosen minimum are drawn one by one instead of as part of a distribution.
+    pub elapsed_singles: Vec<f64>,
+    /// Cases per unit of `case_unit_ms` of the time since case start, for the view without bins.
+    pub elapsed_units: UnitCounts,
+    /// Time since the predecessor. None at the first step.
+    pub gap: Option<GapDistribution>,
+}
+
+/// The time between a step and its direct predecessor, and how it relates to the time before.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct GapDistribution {
+    /// Cases per bin of the time since the predecessor.
+    pub histogram: Vec<u32>,
+    /// Cases with a time since the predecessor above `histogram_top_ms`.
+    pub above: u32,
+    /// `histogram` in `histogram_fine_bins` bins.
+    pub histogram_fine: Vec<u32>,
+    /// The durations in bins of `histogram` with fewer than `singles_below` cases, ascending.
+    pub singles: Vec<f64>,
+    /// Cases per unit of `case_unit_ms` of the time since the predecessor.
+    pub units: UnitCounts,
+    pub p25_ms: f64,
+    pub median_ms: f64,
+    pub p75_ms: f64,
+    /// Expected cases per bin of the time since case start if this step's duration were
+    /// independent of the time until the predecessor: the predecessor's elapsed-time distribution
+    /// convolved with the duration distribution.
+    pub reference: Vec<f64>,
+    /// Expected cases of `reference` above `histogram_top_ms`.
+    pub reference_above: f64,
+    /// `reference` in `histogram_fine_bins` bins.
+    pub reference_fine: Vec<f64>,
+    /// The reference per unit of `case_unit_ms`, convolved from the unit counts of the
+    /// predecessor's elapsed time and of `units`, for the view without bins.
+    pub reference_units: UnitExpected,
+    /// Spearman rank correlation between the elapsed time at the predecessor and this step's
+    /// duration. None with fewer than 3 cases or no variation.
+    pub spearman: Option<f64>,
+    /// Interquartile range of the actual elapsed time over that of the independent sum (exact, not
+    /// limited to the histogram range). None when the reference's quartiles coincide.
+    pub iqr_ratio: Option<f64>,
+    /// Cases that reach this step before its predecessor (events not in time order). Their time
+    /// since the predecessor counts as 0, so the reference, `spearman` and `iqr_ratio` place them
+    /// later than they are.
+    pub out_of_order: u32,
+}
+
+/// Upper end of the step histograms: the largest 90th percentile or mean over all steps, plus 8%
+/// headroom. The plot's y-range, so the histograms line up with it. Mirrors `histogramTopMs` in the
+/// components' `variant-time-profile-data.ts`.
+fn histogram_top_ms(steps: &[StepTimeStats]) -> f64 {
+    steps
+        .iter()
+        .map(|s| s.p90_ms.max(s.mean_ms))
+        .fold(1.0, f64::max)
+        * 1.08
+}
+
+/// Bins per histogram for `n` cases: the Rice rule, clamped to 10..=60. Mirrors `histogramBins`.
+fn histogram_bins(n: usize) -> usize {
+    ((2.0 * (n as f64).cbrt()).ceil() as usize).clamp(10, 60)
+}
+
+/// Units timestamps are commonly rounded to, largest first.
+const RESOLUTIONS_MS: [f64; 4] = [86_400_000.0, 3_600_000.0, 60_000.0, 1_000.0];
+
+/// The largest of [`RESOLUTIONS_MS`] that nearly all (98%) non-zero `values` are non-zero multiples of,
+/// give or take a twentieth of it, so whole days survive a daylight saving shift of an hour. 1 ms
+/// when none fits. Times on such a lattice make a kernel density estimate comb-shaped unless its
+/// bandwidth is at least this wide. Mirrors `timeResolutionMs`.
+fn time_resolution_ms(values: impl IntoIterator<Item = f64>) -> f64 {
+    let mut total = 0usize;
+    let mut on_lattice = [0usize; RESOLUTIONS_MS.len()];
+    for v in values {
+        if v <= 0.0 {
+            continue;
+        }
+        total += 1;
+        for (hits, unit) in on_lattice.iter_mut().zip(RESOLUTIONS_MS) {
+            // A value far below the unit is no multiple of it, though near 0 times it.
+            let x = v / unit;
+            if x.round() >= 1.0 && (x - x.round()).abs() <= 0.05 {
+                *hits += 1;
+            }
+        }
+    }
+    RESOLUTIONS_MS
+        .iter()
+        .zip(on_lattice)
+        .find(|&(_, hits)| total > 0 && hits as f64 >= 0.98 * total as f64)
+        .map_or(1.0, |(&unit, _)| unit)
+}
+
+/// Fine bins per display bin, for the reference convolution and the kernel density curves.
+const FINE: usize = 8;
+
+/// Equal bins over `[0, top]`. For times rounded to `step` (0: not rounded), values are snapped to
+/// its multiples and each bin spans a whole number of steps, so every bin holds as many possible
+/// values and none sits on an edge: bins of 1.5 days would hold one or two days by turns.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Grid {
+    bins: usize,
+    top: f64,
+    step: f64,
+}
+
+impl Grid {
+    /// The bin of `v`, `top` in the last; None above `top`.
+    fn bin(&self, v: f64) -> Option<usize> {
+        let v = v.max(0.0);
+        let last = self.bins - 1;
+        if self.step > 0.0 {
+            // Whole numbers, so bin edges on multiples of `step` are exact.
+            let j = (v / self.step).round();
+            let steps = (self.top / self.step).round();
+            return (j <= steps)
+                .then(|| ((j * self.bins as f64 / steps).floor() as usize).min(last));
+        }
+        (v <= self.top).then(|| ((v / self.top * self.bins as f64) as usize).min(last))
+    }
+
+    /// [`FINE`] bins per bin.
+    fn fine(&self) -> Grid {
+        Grid {
+            bins: self.bins * FINE,
+            ..*self
+        }
+    }
+}
+
+/// The step histograms' grid for `n` cases with times rounded to `resolution_ms`: up to
+/// [`histogram_top_ms`] in [`histogram_bins`] bins, the bin width then rounded to a whole number
+/// of resolution steps (at most 60 bins), and the top raised to a whole number of bins.
+fn histogram_grid(steps: &[StepTimeStats], n: usize, resolution_ms: f64) -> Grid {
+    let top = histogram_top_ms(steps);
+    let bins = histogram_bins(n);
+    if resolution_ms <= 1.0 {
+        return Grid {
+            bins,
+            top,
+            step: 0.0,
+        };
+    }
+    let bins_of = |per_bin: f64| (top / (per_bin * resolution_ms)).ceil().max(1.0);
+    let mut per_bin = (top / bins as f64 / resolution_ms).round().max(1.0);
+    while bins_of(per_bin) > 60.0 {
+        per_bin += 1.0;
+    }
+    let bins = bins_of(per_bin);
+    Grid {
+        bins: bins as usize,
+        top: bins * per_bin * resolution_ms,
+        step: resolution_ms,
+    }
+}
+
+/// Counts of `values` in the grid's bins, and how many lie above its top.
+fn bin_counts(values: impl IntoIterator<Item = f64>, grid: &Grid) -> (Vec<u32>, u32) {
+    let (binned, above) = bin_means(values, grid);
+    (binned.counts, above)
+}
+
+/// Default of the fewest cases a bin needs to be drawn as part of a distribution: every bin, so no
+/// case is drawn on its own. The viewer can choose a higher minimum, up to [`SINGLES_BELOW`]; the
+/// cases of a bin with fewer are then drawn one by one. The same holds for the reference's expected
+/// cases (it has no single cases to draw).
+const MIN_BIN_CASES: u32 = 1;
+/// The single values are listed for bins with fewer cases than this, the largest minimum a viewer
+/// can choose without asking again.
+const SINGLES_BELOW: u32 = 20;
+
+/// The values (from 0) in bins with fewer than [`SINGLES_BELOW`] of them, ascending. Values above
+/// the top are left out.
+fn singles(values: impl IntoIterator<Item = f64> + Clone, counts: &[u32], grid: &Grid) -> Vec<f64> {
+    let mut out: Vec<f64> = values
+        .into_iter()
+        .filter(|&v| grid.bin(v).is_some_and(|b| counts[b] < SINGLES_BELOW))
+        .map(|v| v.max(0.0))
+        .collect();
+    out.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    out
+}
+
+/// Cases per time unit, for drawing every case without bins: each value is snapped to the nearest
+/// multiple of the unit. Only the multiples holding cases, ascending.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct UnitCounts {
+    /// The multiples of the unit, in ms, at most `histogram_top_ms`.
+    pub at_ms: Vec<f64>,
+    /// Cases at each of `at_ms`.
+    pub counts: Vec<u32>,
+}
+
+/// Expected cases per time unit: the independence reference of the view without bins.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct UnitExpected {
+    /// The multiples of the unit, in ms, at most `histogram_top_ms`.
+    pub at_ms: Vec<f64>,
+    /// Expected cases at each of `at_ms`.
+    pub expected: Vec<f64>,
+}
+
+/// The distribution of `a + b` for independent `a` and `b` (`n` cases each, counted per unit) in
+/// expected cases per unit: a pair of units counts at the sum of their multiples. Exact for times
+/// on the unit's lattice. Units above `top` are dropped. Mirrors `convolveUnits`.
+fn convolve_units(a: &UnitCounts, b: &UnitCounts, n: f64, unit: f64, top: f64) -> UnitExpected {
+    // One slot per multiple of the unit up to `top`: [`case_unit_ms`] keeps that about a thousand.
+    let k = |ms: f64| (ms / unit).round() as usize;
+    let mut by_unit = vec![0.0; (top / unit).floor() as usize + 2];
+    if n > 0.0 {
+        for (&ma, &ca) in a.at_ms.iter().zip(&a.counts) {
+            // `b` is ascending, so the sums only grow along it.
+            for (&mb, &cb) in b.at_ms.iter().zip(&b.counts) {
+                let sum = k(ma) + k(mb);
+                if sum as f64 * unit > top || sum >= by_unit.len() {
+                    break;
+                }
+                by_unit[sum] += ca as f64 * cb as f64 / n;
+            }
+        }
+    }
+    // Every listed unit holds a case, so a pair adds a positive amount.
+    let at: Vec<usize> = (0..by_unit.len()).filter(|&k| by_unit[k] > 0.0).collect();
+    UnitExpected {
+        at_ms: at.iter().map(|&k| k as f64 * unit).collect(),
+        expected: at.iter().map(|&k| by_unit[k]).collect(),
+    }
+}
+
+/// Most units over `[0, top]` in the view without bins; a coarser unit beyond. About the plot's
+/// height in px, so a unit stays visible.
+const MAX_UNITS: f64 = 1000.0;
+
+/// Units for the view without bins, smallest first: each a multiple of every resolution below it.
+const UNIT_LADDER_MS: [f64; 33] = [
+    1.0,
+    2.0,
+    5.0,
+    10.0,
+    20.0,
+    50.0,
+    100.0,
+    200.0,
+    500.0, // ms
+    1e3,
+    2e3,
+    5e3,
+    10e3,
+    15e3,
+    30e3, // s
+    60e3,
+    120e3,
+    300e3,
+    600e3,
+    900e3,
+    1_800e3, // min
+    3_600e3,
+    7_200e3,
+    10_800e3,
+    21_600e3,
+    43_200e3, // h
+    86_400e3,
+    172_800e3,
+    604_800e3,
+    1_209_600e3,
+    2_592_000e3,
+    5_184_000e3,
+    7_776_000e3, // d
+];
+
+/// The unit of the view without bins: the time resolution, or the smallest unit of
+/// [`UNIT_LADDER_MS`] at least that coarse that splits `[0, top]` into at most [`MAX_UNITS`].
+/// Mirrors `caseUnitMs`.
+fn case_unit_ms(top: f64, resolution_ms: f64) -> f64 {
+    let least = resolution_ms.max(1.0);
+    if top / least <= MAX_UNITS {
+        return least;
+    }
+    let wanted = top / MAX_UNITS;
+    UNIT_LADDER_MS
+        .iter()
+        .copied()
+        .find(|&u| u >= wanted && u >= least)
+        .unwrap_or_else(|| {
+            let last = UNIT_LADDER_MS[UNIT_LADDER_MS.len() - 1];
+            (wanted / last).ceil() * last
+        })
+}
+
+/// [`UnitCounts`] of `values` over `[0, top]`.
+fn unit_counts(values: impl IntoIterator<Item = f64>, unit: f64, top: f64) -> UnitCounts {
+    let mut by_unit = std::collections::BTreeMap::<u64, u32>::new();
+    for v in values {
+        let k = (v.max(0.0) / unit).round();
+        if k * unit <= top {
+            *by_unit.entry(k as u64).or_default() += 1;
+        }
+    }
+    UnitCounts {
+        at_ms: by_unit.keys().map(|&k| k as f64 * unit).collect(),
+        counts: by_unit.into_values().collect(),
+    }
+}
+
+/// Values in equal bins: how many per bin, and their mean there (0 in empty bins).
+struct Binned {
+    counts: Vec<u32>,
+    means: Vec<f64>,
+}
+
+/// [`bin_counts`] with each bin's mean value.
+fn bin_means(values: impl IntoIterator<Item = f64>, grid: &Grid) -> (Binned, u32) {
+    let mut counts = vec![0u32; grid.bins];
+    let mut means = vec![0.0; grid.bins];
+    let mut above = 0;
+    for v in values {
+        match grid.bin(v) {
+            Some(b) => {
+                counts[b] += 1;
+                means[b] += v.max(0.0);
+            }
+            None => above += 1,
+        }
+    }
+    for (m, &c) in means.iter_mut().zip(&counts) {
+        if c > 0 {
+            *m /= c as f64;
+        }
+    }
+    (Binned { counts, means }, above)
+}
+
+/// Distribution of `a + b` for independent `a` and `b` (`n` cases each, binned on `grid`) as
+/// expected counts in the same bins. A pair of bins counts at the sum of their mean values, in
+/// the bin that sum falls in: exact when one side is a single value (a predecessor at 0) or every
+/// bin holds one value (times rounded to whole days), and otherwise off by at most a bin per pair
+/// with no drift. Bin midpoints instead would shift every sum by a bin and split it across two.
+/// Mass beyond `top` is dropped: with non-negative values it only lands beyond the bins.
+fn convolve(a: &Binned, b: &Binned, n: f64, grid: &Grid) -> Vec<f64> {
+    let mut out = vec![0.0; grid.bins];
+    if n == 0.0 {
+        return out;
+    }
+    for (&ca, &ma) in a.counts.iter().zip(&a.means) {
+        if ca == 0 {
+            continue;
+        }
+        for (&cb, &mb) in b.counts.iter().zip(&b.means) {
+            if cb == 0 {
+                continue;
+            }
+            if let Some(bin) = grid.bin(ma + mb) {
+                out[bin] += ca as f64 * cb as f64 / n;
+            }
+        }
+    }
+    out
+}
+
+/// The `q`-quantile of `a + b` over all pairs of `a` and `b` (both sorted ascending, non-empty):
+/// the exact distribution of the sum for independent draws, found by bisection to 1e-4 of the range.
+fn sum_quantile(a: &[f64], b: &[f64], q: f64) -> f64 {
+    let target = q * a.len() as f64 * b.len() as f64;
+    // Pairs with a sum at most `t`. `t - a` falls as `a` rises, so `j` only moves down.
+    let count_le = |t: f64| {
+        let mut j = b.len();
+        let mut total = 0usize;
+        for &x in a {
+            while j > 0 && b[j - 1] > t - x {
+                j -= 1;
+            }
+            total += j;
+        }
+        total as f64
+    };
+    let (mut lo, mut hi) = (a[0] + b[0], a[a.len() - 1] + b[b.len() - 1]);
+    let tolerance = (hi - lo) * 1e-4;
+    while hi - lo > tolerance && hi - lo > 0.0 {
+        let mid = (lo + hi) / 2.0;
+        if count_le(mid) >= target {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
+}
+
+/// Ranks from 1, ties sharing their average rank.
+fn ranks(values: &[f64]) -> Vec<f64> {
+    let mut order: Vec<usize> = (0..values.len()).collect();
+    order.sort_by(|&a, &b| values[a].partial_cmp(&values[b]).unwrap_or(Ordering::Equal));
+    let mut out = vec![0.0; values.len()];
+    let mut i = 0;
+    while i < order.len() {
+        let mut j = i;
+        while j + 1 < order.len() && values[order[j + 1]] == values[order[i]] {
+            j += 1;
+        }
+        let rank = (i + j) as f64 / 2.0 + 1.0;
+        for &k in &order[i..=j] {
+            out[k] = rank;
+        }
+        i = j + 1;
+    }
+    out
+}
+
+/// Spearman rank correlation. None with fewer than 3 values or when either side is constant.
+fn spearman(x: &[f64], y: &[f64]) -> Option<f64> {
+    let n = x.len();
+    if n < 3 || y.len() != n {
+        return None;
+    }
+    let (rx, ry) = (ranks(x), ranks(y));
+    let mean = (n as f64 + 1.0) / 2.0;
+    let (mut sxy, mut sxx, mut syy) = (0.0, 0.0, 0.0);
+    for k in 0..n {
+        let (dx, dy) = (rx[k] - mean, ry[k] - mean);
+        sxy += dx * dy;
+        sxx += dx * dx;
+        syy += dy * dy;
+    }
+    (sxx > 0.0 && syy > 0.0).then(|| sxy / (sxx * syy).sqrt())
+}
+
+/// Histograms of step `s` over the cases' elapsed times (`curves[c][s]`, ms since case start), and
+/// cases per `unit` ([`case_unit_ms`]).
+fn step_distribution(
+    curves: &[&[f64]],
+    s: usize,
+    stats: &StepTimeStats,
+    grid: &Grid,
+    unit: f64,
+) -> StepDistribution {
+    let fine_grid = grid.fine();
+    let (elapsed, elapsed_above) = bin_counts(curves.iter().map(|e| e[s]), grid);
+    let (elapsed_fine, _) = bin_counts(curves.iter().map(|e| e[s]), &fine_grid);
+    let elapsed_singles = singles(curves.iter().map(|e| e[s]), &elapsed, grid);
+    let elapsed_units = unit_counts(curves.iter().map(|e| e[s]), unit, grid.top);
+    let gap = (s > 0).then(|| {
+        let n = curves.len() as f64;
+        let before: Vec<f64> = curves.iter().map(|e| e[s - 1]).collect();
+        let durations: Vec<f64> = curves.iter().map(|e| (e[s] - e[s - 1]).max(0.0)).collect();
+        let (histogram, above) = bin_counts(durations.iter().copied(), grid);
+        let gap_singles = singles(durations.iter().copied(), &histogram, grid);
+        let duration_units = unit_counts(durations.iter().copied(), unit, grid.top);
+        let summary = summarize(&mut durations.clone()).expect("non-empty step times");
+        let (fine_before, _) = bin_means(before.iter().copied(), &fine_grid);
+        let (fine_durations, _) = bin_means(durations.iter().copied(), &fine_grid);
+        let fine = convolve(&fine_before, &fine_durations, n, &fine_grid);
+        let reference: Vec<f64> = fine.chunks(FINE).map(|c| c.iter().sum()).collect();
+        let reference_above = (n - reference.iter().sum::<f64>()).max(0.0);
+        let cmp = |x: &f64, y: &f64| x.partial_cmp(y).unwrap_or(Ordering::Equal);
+        let mut sorted_before = before.clone();
+        sorted_before.sort_unstable_by(cmp);
+        let mut sorted_durations = durations.clone();
+        sorted_durations.sort_unstable_by(cmp);
+        let reference_iqr = sum_quantile(&sorted_before, &sorted_durations, 0.75)
+            - sum_quantile(&sorted_before, &sorted_durations, 0.25);
+        let iqr_ratio =
+            (reference_iqr > 0.0).then(|| (stats.p75_ms - stats.p25_ms) / reference_iqr);
+        GapDistribution {
+            histogram,
+            above,
+            histogram_fine: fine_durations.counts,
+            singles: gap_singles,
+            reference_units: convolve_units(
+                &unit_counts(before.iter().copied(), unit, grid.top),
+                &duration_units,
+                n,
+                unit,
+                grid.top,
+            ),
+            units: duration_units,
+            p25_ms: summary.p25,
+            median_ms: summary.median,
+            p75_ms: summary.p75,
+            reference,
+            reference_above,
+            reference_fine: fine,
+            spearman: spearman(&before, &durations),
+            iqr_ratio,
+            out_of_order: curves.iter().filter(|e| e[s] < e[s - 1]).count() as u32,
+        }
+    });
+    StepDistribution {
+        elapsed,
+        elapsed_above,
+        elapsed_fine,
+        elapsed_singles,
+        elapsed_units,
+        gap,
+    }
+}
+
 /// One case with its elapsed time since case start per step, in ms.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CaseTimeCurve {
@@ -83,6 +590,27 @@ pub struct VariantTimeProfile {
     pub num_cases: usize,
     /// One entry per step, aligned with `activities`.
     pub steps: Vec<StepTimeStats>,
+    /// Upper end of the range the step histograms cover, from 0.
+    pub histogram_top_ms: f64,
+    /// Bins of every histogram in `distributions`.
+    pub histogram_bins: usize,
+    /// Bins of the `*_fine` histograms: `histogram_bins` times a fixed factor.
+    pub histogram_fine_bins: usize,
+    /// The unit the variant's times are rounded to (a day, an hour, ...; 1 ms when not rounded).
+    /// The kernel density curves are at least this wide.
+    pub time_resolution_ms: f64,
+    /// Default of the fewest cases (for the reference: expected cases) a bin needs to be drawn as
+    /// part of a distribution; the cases of sparser bins are drawn one by one.
+    pub min_bin_cases: u32,
+    /// The `*singles` lists hold the values of bins with fewer cases than this: the largest
+    /// minimum a viewer can choose.
+    pub singles_below: u32,
+    /// The unit of the `*units` counts: the time resolution, coarser where `[0, histogram_top_ms]`
+    /// would hold more than about a thousand of them.
+    pub case_unit_ms: f64,
+    /// One entry per step, aligned with `activities`. Only for a request without cases
+    /// (`case_limit` 0, no `focus_case`); empty for case pages, which do not need them again.
+    pub distributions: Vec<StepDistribution>,
     /// Cases matching the case query.
     pub cases_total: usize,
     pub cases: Vec<CaseTimeCurve>,
@@ -93,6 +621,10 @@ pub struct VariantTimeProfile {
 /// Per-variant data the profile binding reuses across case pages.
 struct VariantDetail {
     steps: Vec<StepTimeStats>,
+    histogram_top_ms: f64,
+    histogram_bins: usize,
+    time_resolution_ms: f64,
+    distributions: Vec<StepDistribution>,
     /// (case id, elapsed ms per step) in log order.
     curves: Vec<(String, Vec<f64>)>,
     /// Curve indices, fastest first.
@@ -118,8 +650,11 @@ struct Grouped {
     num_untimed_cases: usize,
     /// Per non-frequency sort: ranks in that order and each rank's position.
     orders: [OnceLock<(Vec<u32>, Vec<u32>)>; 4],
-    details: Mutex<Vec<(usize, Arc<VariantDetail>)>>,
+    /// The most recently used variants' details, each computed once outside the lock.
+    details: Mutex<Vec<(usize, DetailSlot)>>,
 }
+
+type DetailSlot = Arc<OnceLock<Arc<VariantDetail>>>;
 
 impl Grouped {
     /// None for [`VariantSort::Frequency`], which is rank order.
@@ -282,15 +817,34 @@ fn grouped(log: &EventLog) -> Arc<Grouped> {
 }
 
 impl Grouped {
-    /// Step statistics and case curves of the variant at `rank`, memoized.
+    /// Step statistics and case curves of the variant at `rank`, memoized. The lock is held only
+    /// to find the variant's slot: requests for other variants do not wait for the computation,
+    /// and concurrent ones for this variant wait for it instead of repeating it.
     fn detail(&self, log: &EventLog, rank: usize) -> Arc<VariantDetail> {
-        let mut cache = self.details.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(i) = cache.iter().position(|(r, _)| *r == rank) {
-            let hit = cache.remove(i);
-            let d = hit.1.clone();
-            cache.push(hit);
-            return d;
-        }
+        let slot = {
+            let mut cache = self.details.lock().unwrap_or_else(|e| e.into_inner());
+            match cache.iter().position(|(r, _)| *r == rank) {
+                Some(i) => {
+                    let hit = cache.remove(i);
+                    let slot = hit.1.clone();
+                    cache.push(hit);
+                    slot
+                }
+                None => {
+                    if cache.len() >= CACHED_DETAILS {
+                        cache.remove(0);
+                    }
+                    let slot = DetailSlot::default();
+                    cache.push((rank, slot.clone()));
+                    slot
+                }
+            }
+        };
+        slot.get_or_init(|| Arc::new(self.compute_detail(log, rank)))
+            .clone()
+    }
+
+    fn compute_detail(&self, log: &EventLog, rank: usize) -> VariantDetail {
         let v = &self.variants[rank];
         let curves: Vec<(String, Vec<f64>)> = v
             .cases
@@ -307,25 +861,42 @@ impl Grouped {
                 Some((id, e.into_iter().map(|x| x as f64).collect()))
             })
             .collect();
-        let steps = (0..v.seq.len())
+        let steps: Vec<StepTimeStats> = (0..v.seq.len())
             .map(|s| {
                 let mut values: Vec<f64> = curves.iter().map(|(_, e)| e[s]).collect();
                 step_time_stats(&mut values)
             })
             .collect();
+        let time_resolution_ms =
+            time_resolution_ms(curves.iter().flat_map(|(_, e)| e.iter().copied()));
+        let grid = histogram_grid(&steps, curves.len(), time_resolution_ms);
+        let (histogram_top_ms, histogram_bins) = (grid.top, grid.bins);
+        let elapsed: Vec<&[f64]> = curves.iter().map(|(_, e)| e.as_slice()).collect();
+        let distributions = steps
+            .iter()
+            .enumerate()
+            .map(|(s, stats)| {
+                step_distribution(
+                    &elapsed,
+                    s,
+                    stats,
+                    &grid,
+                    case_unit_ms(grid.top, time_resolution_ms),
+                )
+            })
+            .collect();
         let total = |i: u32| curves[i as usize].1.last().copied().unwrap_or(0.0);
         let mut fastest: Vec<u32> = (0..curves.len() as u32).collect();
         fastest.sort_by(|a, b| total(*a).partial_cmp(&total(*b)).unwrap_or(Ordering::Equal));
-        let d = Arc::new(VariantDetail {
+        VariantDetail {
             steps,
+            histogram_top_ms,
+            histogram_bins,
+            time_resolution_ms,
+            distributions,
             curves,
             fastest,
-        });
-        if cache.len() >= CACHED_DETAILS {
-            cache.remove(0);
         }
-        cache.push((rank, d.clone()));
-        d
     }
 }
 
@@ -593,7 +1164,8 @@ pub fn get_variant_timing_page(
 
 /// Per-step timing of the variant with these `activities`, and one page of its cases in
 /// `case_sort` order, filtered by `case_query`. With `focus_case` the page is just that case and
-/// `focus_index` gives its position. None if no case has that variant.
+/// `focus_index` gives its position. The step distributions come only with a request for no cases
+/// (`case_limit` 0, no `focus_case`). None if no case has that variant.
 #[allow(clippy::too_many_arguments)]
 #[register_binding]
 pub fn get_variant_time_profile(
@@ -622,6 +1194,8 @@ pub fn get_variant_time_profile(
         .order(variant_sort)
         .map_or(rank, |(_, pos)| pos[rank] as usize);
     let d = g.detail(event_log, rank);
+    // The distributions are for the plot, loaded once per variant; case pages leave them out.
+    let with_distributions = case_limit == 0 && focus_case.is_none();
 
     let ordered: Box<dyn Iterator<Item = usize> + '_> = match case_sort {
         CaseSort::LogOrder => Box::new(0..d.curves.len()),
@@ -660,6 +1234,18 @@ pub fn get_variant_time_profile(
         activities,
         num_cases: g.variants[rank].cases.len(),
         steps: d.steps.clone(),
+        histogram_top_ms: d.histogram_top_ms,
+        histogram_bins: d.histogram_bins,
+        histogram_fine_bins: d.histogram_bins * FINE,
+        time_resolution_ms: d.time_resolution_ms,
+        min_bin_cases: MIN_BIN_CASES,
+        singles_below: SINGLES_BELOW,
+        case_unit_ms: case_unit_ms(d.histogram_top_ms, d.time_resolution_ms),
+        distributions: if with_distributions {
+            d.distributions.clone()
+        } else {
+            Vec::new()
+        },
         cases_total,
         cases,
         focus_index,
@@ -934,6 +1520,331 @@ mod tests {
         assert_eq!(overlapping_matches("aaa", "aa"), vec![0, 1]);
         assert_eq!(overlapping_matches("äää", "ää"), vec![0, 2]);
         assert!(overlapping_matches("abc", "x").is_empty());
+    }
+
+    #[test]
+    fn profile_has_step_histograms_over_a_shared_range() {
+        let p = get_variant_time_profile(
+            &sample(),
+            strs(&["a", "b", "c"]),
+            VariantSort::Frequency,
+            String::new(),
+            CaseSort::LogOrder,
+            0,
+            0,
+            None,
+        )
+        .unwrap();
+        // The sample's times are whole minutes.
+        assert_eq!(p.time_resolution_ms, MIN);
+        let grid = histogram_grid(&p.steps, p.num_cases, MIN);
+        assert_eq!(
+            (p.histogram_top_ms, p.histogram_bins),
+            (grid.top, grid.bins)
+        );
+        for d in &p.distributions {
+            assert_eq!(d.elapsed.len(), p.histogram_bins);
+            let counted: u32 = d.elapsed.iter().sum::<u32>() + d.elapsed_above;
+            assert_eq!(counted as usize, p.num_cases);
+            // The fine bins split the display bins.
+            assert_eq!(d.elapsed_fine.len(), p.histogram_fine_bins);
+            let per = p.histogram_fine_bins / p.histogram_bins;
+            for (b, &c) in d.elapsed.iter().enumerate() {
+                assert_eq!(
+                    d.elapsed_fine[b * per..(b + 1) * per].iter().sum::<u32>(),
+                    c
+                );
+            }
+        }
+        // Both cases start at 0, and the first step has no predecessor.
+        assert_eq!(p.distributions[0].elapsed[0], 2);
+        assert!(p.distributions[0].gap.is_none());
+        // c1: b after 10 min, c after 20 more; c2: b after 30 min, c after 10 more.
+        let bin = |ms: f64| grid.bin(ms).unwrap();
+        let gap = p.distributions[2].gap.as_ref().unwrap();
+        assert_eq!(gap.histogram[bin(10.0 * MIN)], 1);
+        assert_eq!(gap.histogram[bin(20.0 * MIN)], 1);
+        assert_eq!(gap.median_ms, 15.0 * MIN);
+        let expected: f64 = gap.reference.iter().sum::<f64>() + gap.reference_above;
+        assert!((expected - 2.0).abs() < 1e-9);
+        assert_eq!(gap.out_of_order, 0);
+        // Case pages and the focus lookup leave the distributions out, but keep the scale.
+        let page = |limit: usize, focus: Option<&str>| {
+            get_variant_time_profile(
+                &sample(),
+                strs(&["a", "b", "c"]),
+                VariantSort::Frequency,
+                String::new(),
+                CaseSort::LogOrder,
+                0,
+                limit,
+                focus.map(str::to_string),
+            )
+            .unwrap()
+        };
+        for q in [page(10, None), page(1, Some("c1")), page(0, Some("c1"))] {
+            assert!(q.distributions.is_empty());
+            assert_eq!(q.histogram_top_ms, p.histogram_top_ms);
+            assert!(!q.cases.is_empty());
+        }
+    }
+
+    #[test]
+    fn counts_cases_that_reach_a_step_before_its_predecessor() {
+        // u1's b is logged after a but happened 10 minutes before it.
+        let unsorted = log(&[
+            ("u1", &[("a", Some(10)), ("b", Some(0)), ("c", Some(20))]),
+            ("u2", &[("a", Some(0)), ("b", Some(5)), ("c", Some(20))]),
+        ]);
+        let p = get_variant_time_profile(
+            &unsorted,
+            strs(&["a", "b", "c"]),
+            VariantSort::Frequency,
+            String::new(),
+            CaseSort::LogOrder,
+            0,
+            0,
+            None,
+        )
+        .unwrap();
+        let out_of_order = |s: usize| p.distributions[s].gap.as_ref().unwrap().out_of_order;
+        assert_eq!((out_of_order(1), out_of_order(2)), (1, 0));
+        // u1 starts at its earliest event, b: its first step lies 10 minutes after the start.
+        assert_eq!(p.steps[0].max_ms, 10.0 * MIN);
+    }
+
+    #[test]
+    fn convolve_places_pairs_at_the_sum_of_bin_means() {
+        let grid = |bins| Grid {
+            bins,
+            top: 4.0,
+            step: 0.0,
+        };
+        let binned = |values: &[f64], g: &Grid| bin_means(values.iter().copied(), g).0;
+        // A predecessor at 0 leaves the durations as they are, also in a bin's last stretch.
+        let g4 = grid(4);
+        let zero = binned(&[0.0; 4], &g4);
+        let durations = binned(&[0.2, 1.9, 1.95, 3.99], &g4);
+        assert_eq!(
+            convolve(&zero, &durations, 4.0, &g4),
+            vec![1.0, 2.0, 0.0, 1.0]
+        );
+        // Whole numbers, one per bin: sums are exact. 1 + 2 = 3, 1 + 3 = 4 (the top, last bin).
+        let g8 = grid(8);
+        let a = binned(&[1.0, 1.0], &g8);
+        let b = binned(&[2.0, 3.0], &g8);
+        assert_eq!(
+            convolve(&a, &b, 2.0, &g8),
+            vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]
+        );
+        // Mass beyond the bins is dropped.
+        let g3 = grid(3);
+        let far = binned(&[3.0], &g3);
+        assert_eq!(convolve(&far, &far, 1.0, &g3), vec![0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn reference_equals_the_actual_times_after_a_start_at_0() {
+        // Every case's first step at 0: the time since case start at step 2 is the duration.
+        let curves: Vec<Vec<f64>> = (0..60)
+            .map(|k| vec![0.0, (k * k % 37) as f64 * 86_400_000.0])
+            .collect();
+        let refs: Vec<&[f64]> = curves.iter().map(|c| c.as_slice()).collect();
+        let stats: Vec<StepTimeStats> = (0..2)
+            .map(|s| step_time_stats(&mut curves.iter().map(|c| c[s]).collect::<Vec<_>>()))
+            .collect();
+        let grid = histogram_grid(&stats, 60, 86_400_000.0);
+        let d = step_distribution(&refs, 1, &stats[1], &grid, 86_400_000.0);
+        let gap = d.gap.unwrap();
+        let actual: Vec<f64> = d.elapsed.iter().map(|&c| c as f64).collect();
+        assert_eq!(gap.reference, actual);
+        assert_eq!(gap.reference_above, d.elapsed_above as f64);
+    }
+
+    #[test]
+    fn sum_quantile_is_exact_over_all_pairs() {
+        // Sums of {0, 10} + {0, 1}: 0, 1, 10, 11.
+        let q = |p| sum_quantile(&[0.0, 10.0], &[0.0, 1.0], p);
+        assert!((q(0.5) - 1.0).abs() < 1e-3);
+        assert!((q(0.75) - 10.0).abs() < 1e-3);
+        assert!((q(1.0) - 11.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn spearman_uses_ranks_with_ties() {
+        let x = [1.0, 2.0, 3.0, 4.0];
+        assert_eq!(spearman(&x, &[10.0, 20.0, 400.0, 401.0]), Some(1.0));
+        assert_eq!(spearman(&x, &[4.0, 3.0, 2.0, 1.0]), Some(-1.0));
+        assert_eq!(ranks(&[5.0, 1.0, 5.0]), vec![2.5, 1.0, 2.5]);
+        assert_eq!(spearman(&x, &[1.0, 1.0, 1.0, 1.0]), None);
+        assert_eq!(spearman(&[1.0, 2.0], &[1.0, 2.0]), None);
+    }
+
+    /// 100 cases: the predecessor at `k` minutes, then a step taking `duration(k)` minutes.
+    fn gap_of(duration: impl Fn(f64) -> f64) -> GapDistribution {
+        let curves: Vec<Vec<f64>> = (0..100)
+            .map(|k| {
+                let before = k as f64 * MIN;
+                vec![0.0, before, before + duration(k as f64) * MIN]
+            })
+            .collect();
+        let refs: Vec<&[f64]> = curves.iter().map(Vec::as_slice).collect();
+        let stats: Vec<StepTimeStats> = (0..3)
+            .map(|s| step_time_stats(&mut curves.iter().map(|e| e[s]).collect::<Vec<_>>()))
+            .collect();
+        let grid = histogram_grid(&stats, 100, MIN);
+        step_distribution(&refs, 2, &stats[2], &grid, MIN)
+            .gap
+            .unwrap()
+    }
+
+    #[test]
+    fn reference_shows_dependence_on_the_time_before() {
+        // Late cases also take longer: the actual spread exceeds the independent one.
+        let growing = gap_of(|k| k);
+        assert_eq!(growing.spearman, Some(1.0));
+        assert!(growing.iqr_ratio.unwrap() > 1.2, "{:?}", growing.iqr_ratio);
+        // Late cases catch up: everyone finishes at 99 minutes.
+        let catching_up = gap_of(|k| 99.0 - k);
+        assert_eq!(catching_up.spearman, Some(-1.0));
+        assert!(
+            catching_up.iqr_ratio.unwrap() < 0.2,
+            "{:?}",
+            catching_up.iqr_ratio
+        );
+        // Every case takes the same: actual and reference agree.
+        let fixed = gap_of(|_| 30.0);
+        assert_eq!(fixed.spearman, None);
+        let ratio = fixed.iqr_ratio.unwrap();
+        assert!((ratio - 1.0).abs() < 0.1, "{ratio}");
+    }
+
+    #[test]
+    fn time_resolution_finds_rounded_timestamps() {
+        const DAY: f64 = 86_400_000.0;
+        const HOUR: f64 = 3_600_000.0;
+        // Whole days, some shifted by an hour of daylight saving time.
+        let days = (0..200).map(|k| k as f64 * DAY + if k % 7 == 0 { HOUR } else { 0.0 });
+        assert_eq!(time_resolution_ms(days), DAY);
+        assert_eq!(time_resolution_ms((0..200).map(|k| k as f64 * HOUR)), HOUR);
+        assert_eq!(
+            time_resolution_ms((0..200).map(|k| k as f64 * 1234.567)),
+            1.0
+        );
+        assert_eq!(time_resolution_ms([0.0, 0.0]), 1.0);
+    }
+
+    #[test]
+    fn grid_bins_hold_whole_resolution_steps() {
+        const DAY: f64 = 86_400_000.0;
+        const HOUR: f64 = 3_600_000.0;
+        let step = |ms: f64| StepTimeStats {
+            min_ms: 0.0,
+            p10_ms: 0.0,
+            p25_ms: 0.0,
+            median_ms: 0.0,
+            p75_ms: 0.0,
+            p90_ms: ms,
+            max_ms: ms,
+            mean_ms: 0.0,
+        };
+        // Rice gives 1000 cases 20 bins over 50 · 1.08 = 54 days, 2.7 days each: rounded to 3.
+        let steps = [step(50.0 * DAY)];
+        let grid = histogram_grid(&steps, 1000, DAY);
+        assert_eq!(grid.top / grid.bins as f64, 3.0 * DAY);
+        assert!(grid.top >= histogram_top_ms(&steps));
+        assert!(grid.top < histogram_top_ms(&steps) + 3.0 * DAY);
+        // Every bin holds three days, whatever daylight saving does to them.
+        let days =
+            (0..grid.bins * 3).map(|d| d as f64 * DAY + if d % 2 == 0 { HOUR } else { -HOUR });
+        let (counts, above) = bin_counts(days, &grid);
+        assert_eq!((counts, above), (vec![3; grid.bins], 0));
+        // Below the resolution, a bin is one day: fewer bins than Rice.
+        let short = histogram_grid(&[step(5.0 * DAY)], 1000, DAY);
+        assert_eq!((short.bins, short.top), (6, 6.0 * DAY));
+        // Not rounded: as before.
+        let plain = histogram_grid(&steps, 1000, 1.0);
+        assert_eq!((plain.bins, plain.top), (20, histogram_top_ms(&steps)));
+        // At most 60 bins.
+        let many = histogram_grid(&[step(200.0 * DAY)], 1_000_000, DAY);
+        assert!(many.bins <= 60, "{}", many.bins);
+    }
+
+    #[test]
+    fn singles_are_the_values_of_sparse_bins() {
+        const DAY: f64 = 86_400_000.0;
+        let grid = Grid {
+            bins: 2,
+            top: 100.0 * DAY,
+            step: DAY,
+        };
+        // As many cases in the first bin as SINGLES_BELOW, two in the second, one above the top.
+        let values: Vec<f64> = (0..SINGLES_BELOW)
+            .map(|d| d as f64 % 40.0)
+            .chain([70.0, 55.0, 500.0])
+            .map(|d| d * DAY)
+            .collect();
+        let (counts, _) = bin_counts(values.iter().copied(), &grid);
+        assert_eq!(
+            singles(values.iter().copied(), &counts, &grid),
+            vec![55.0 * DAY, 70.0 * DAY]
+        );
+    }
+
+    #[test]
+    fn units_are_the_resolution_up_to_a_thousand() {
+        const DAY: f64 = 86_400_000.0;
+        const HOUR: f64 = 3_600_000.0;
+        // Days over 540 days: a day. Hours over 540 days would be 12,960 units: the smallest ladder
+        // unit of at least 12.96 h is a day. Hours over 30 days: 720, so an hour.
+        assert_eq!(case_unit_ms(540.0 * DAY, DAY), DAY);
+        assert_eq!(case_unit_ms(540.0 * DAY, HOUR), DAY);
+        assert_eq!(case_unit_ms(30.0 * DAY, HOUR), HOUR);
+        // Unrounded times over 10 hours: 36 s wanted, so a minute.
+        assert_eq!(case_unit_ms(10.0 * HOUR, 1.0), 60_000.0);
+        // Unrounded short times stay at 1 ms.
+        assert_eq!(case_unit_ms(500.0, 1.0), 1.0);
+    }
+
+    #[test]
+    fn unit_counts_snap_to_the_nearest_unit_within_the_range() {
+        const DAY: f64 = 86_400_000.0;
+        // 23 h (a daylight saving day) is a day; 100 days lie above the top.
+        let values = [
+            0.0,
+            23.0 * DAY / 24.0,
+            DAY,
+            12.0 * DAY,
+            12.0 * DAY,
+            100.0 * DAY,
+        ];
+        let u = unit_counts(values, DAY, 50.0 * DAY);
+        assert_eq!(u.at_ms, vec![0.0, DAY, 12.0 * DAY]);
+        assert_eq!(u.counts, vec![1, 2, 2]);
+    }
+
+    #[test]
+    fn unit_reference_is_the_convolution_of_the_unit_counts() {
+        const DAY: f64 = 86_400_000.0;
+        let a = unit_counts([DAY, DAY, 3.0 * DAY, 3.0 * DAY], DAY, 50.0 * DAY);
+        let b = unit_counts([0.0, 2.0 * DAY, 2.0 * DAY, 49.0 * DAY], DAY, 50.0 * DAY);
+        let r = convolve_units(&a, &b, 4.0, DAY, 50.0 * DAY);
+        // Sums 1, 3 (from 1 + 2 and 3 + 0), 5, 50; 52 lies above the top.
+        assert_eq!(r.at_ms, vec![DAY, 3.0 * DAY, 5.0 * DAY, 50.0 * DAY]);
+        // Two cases each at 1 and 3 days; one at 0, two at 2, one at 49 days; per pair ca·cb/n.
+        assert_eq!(r.expected, vec![0.5, 1.5, 1.0, 0.5]);
+        // A predecessor with every case at 0: the reference is the actual distribution.
+        let zero = unit_counts([0.0; 4], DAY, 50.0 * DAY);
+        let same = convolve_units(&zero, &b, 4.0, DAY, 50.0 * DAY);
+        assert_eq!(same.at_ms, b.at_ms);
+        assert_eq!(same.expected, vec![1.0, 2.0, 1.0]);
+    }
+
+    #[test]
+    fn histogram_bins_follow_the_rice_rule() {
+        assert_eq!(histogram_bins(1), 10);
+        assert_eq!(histogram_bins(1000), 20);
+        assert_eq!(histogram_bins(1_000_000), 60);
     }
 
     #[test]

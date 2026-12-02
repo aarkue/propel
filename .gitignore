@@ -14,3 +14,6 @@ pkg/
 **/pkg/
 # pnpm thumbnails --check report
 apps/studio/.thumbnail-check/
+
+# Vite writes these while loading its config and leaves them behind when killed
+*.timestamp-*.mjs

@@ -1399,6 +1399,43 @@ num_cases: number
  */
 steps: StepTimeStats[]
 /**
+ * Upper end of the range the step histograms cover, from 0.
+ */
+histogram_top_ms: number
+/**
+ * Bins of every histogram in `distributions`.
+ */
+histogram_bins: number
+/**
+ * Bins of the `*_fine` histograms: `histogram_bins` times a fixed factor.
+ */
+histogram_fine_bins: number
+/**
+ * The unit the variant's times are rounded to (a day, an hour, ...; 1 ms when not rounded).
+ * The kernel density curves are at least this wide.
+ */
+time_resolution_ms: number
+/**
+ * Default of the fewest cases (for the reference: expected cases) a bin needs to be drawn as
+ * part of a distribution; the cases of sparser bins are drawn one by one.
+ */
+min_bin_cases: number
+/**
+ * The `*singles` lists hold the values of bins with fewer cases than this: the largest
+ * minimum a viewer can choose.
+ */
+singles_below: number
+/**
+ * The unit of the `*units` counts: the time resolution, coarser where `[0, histogram_top_ms]`
+ * would hold more than about a thousand of them.
+ */
+case_unit_ms: number
+/**
+ * One entry per step, aligned with `activities`. Only for a request without cases
+ * (`case_limit` 0, no `focus_case`); empty for case pages, which do not need them again.
+ */
+distributions: StepDistribution[]
+/**
  * Cases matching the case query.
  */
 cases_total: number
@@ -1421,6 +1458,135 @@ p75_ms: number
 p90_ms: number
 max_ms: number
 mean_ms: number
+}
+/**
+ * Histograms at one step of a variant. All share the profile's `histogram_bins` equal bins over
+ * `[0, histogram_top_ms]`. See `docs/proposals/variant-timing-histograms.md`.
+ */
+
+export interface StepDistribution {
+/**
+ * Cases per bin of the time since case start.
+ */
+elapsed: number[]
+/**
+ * Cases above `histogram_top_ms`.
+ */
+elapsed_above: number
+/**
+ * `elapsed` in `histogram_fine_bins` bins, for the kernel density curve.
+ */
+elapsed_fine: number[]
+/**
+ * The values in bins of `elapsed` with fewer than `singles_below` cases, ascending: those in
+ * bins below the chosen minimum are drawn one by one instead of as part of a distribution.
+ */
+elapsed_singles: number[]
+elapsed_units: UnitCounts
+/**
+ * Time since the predecessor. None at the first step.
+ */
+gap?: (GapDistribution | null)
+}
+/**
+ * Cases per unit of `case_unit_ms` of the time since case start, for the view without bins.
+ */
+
+export interface UnitCounts {
+/**
+ * The multiples of the unit, in ms, at most `histogram_top_ms`.
+ */
+at_ms: number[]
+/**
+ * Cases at each of `at_ms`.
+ */
+counts: number[]
+}
+/**
+ * The time between a step and its direct predecessor, and how it relates to the time before.
+ */
+
+export interface GapDistribution {
+/**
+ * Cases per bin of the time since the predecessor.
+ */
+histogram: number[]
+/**
+ * Cases with a time since the predecessor above `histogram_top_ms`.
+ */
+above: number
+/**
+ * `histogram` in `histogram_fine_bins` bins.
+ */
+histogram_fine: number[]
+/**
+ * The durations in bins of `histogram` with fewer than `singles_below` cases, ascending.
+ */
+singles: number[]
+units: UnitCounts1
+p25_ms: number
+median_ms: number
+p75_ms: number
+/**
+ * Expected cases per bin of the time since case start if this step's duration were
+ * independent of the time until the predecessor: the predecessor's elapsed-time distribution
+ * convolved with the duration distribution.
+ */
+reference: number[]
+/**
+ * Expected cases of `reference` above `histogram_top_ms`.
+ */
+reference_above: number
+/**
+ * `reference` in `histogram_fine_bins` bins.
+ */
+reference_fine: number[]
+reference_units: UnitExpected
+/**
+ * Spearman rank correlation between the elapsed time at the predecessor and this step's
+ * duration. None with fewer than 3 cases or no variation.
+ */
+spearman?: (number | null)
+/**
+ * Interquartile range of the actual elapsed time over that of the independent sum (exact, not
+ * limited to the histogram range). None when the reference's quartiles coincide.
+ */
+iqr_ratio?: (number | null)
+/**
+ * Cases that reach this step before its predecessor (events not in time order). Their time
+ * since the predecessor counts as 0, so the reference, `spearman` and `iqr_ratio` place them
+ * later than they are.
+ */
+out_of_order: number
+}
+/**
+ * Cases per unit of `case_unit_ms` of the time since the predecessor.
+ */
+
+export interface UnitCounts1 {
+/**
+ * The multiples of the unit, in ms, at most `histogram_top_ms`.
+ */
+at_ms: number[]
+/**
+ * Cases at each of `at_ms`.
+ */
+counts: number[]
+}
+/**
+ * The reference per unit of `case_unit_ms`, convolved from the unit counts of the
+ * predecessor's elapsed time and of `units`, for the view without bins.
+ */
+
+export interface UnitExpected {
+/**
+ * The multiples of the unit, in ms, at most `histogram_top_ms`.
+ */
+at_ms: number[]
+/**
+ * Expected cases at each of `at_ms`.
+ */
+expected: number[]
 }
 /**
  * One case with its elapsed time since case start per step, in ms.

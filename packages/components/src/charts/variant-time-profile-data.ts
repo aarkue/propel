@@ -1,3 +1,5 @@
+import { stepDistributions } from "./variant-time-profile-distributions";
+
 // Local view-models mirroring the generated `app_bindings::variant_timing` bindings.
 export interface StepTimeStats {
   min_ms: number;
@@ -8,6 +10,79 @@ export interface StepTimeStats {
   p90_ms: number;
   max_ms: number;
   mean_ms: number;
+}
+
+/** Histograms at one step. All share the profile's `histogram_bins` equal bins over
+ *  `[0, histogram_top_ms]`. */
+export interface StepDistribution {
+  /** Cases per bin of the time since case start. */
+  elapsed: number[];
+  /** Cases above `histogram_top_ms`. */
+  elapsed_above: number;
+  /** `elapsed` in `histogram_fine_bins` bins, for the kernel density curve. */
+  elapsed_fine?: number[];
+  /** The values in bins of `elapsed` with fewer than `singles_below` cases, ascending: those in
+   *  bins below the chosen minimum are drawn one by one. */
+  elapsed_singles?: number[];
+  /** Cases per unit of `case_unit_ms` of the time since case start, for the view without bins. */
+  elapsed_units?: UnitCounts;
+  /** Time since the predecessor. Null at the first step. */
+  gap?: GapDistribution | null;
+}
+
+/** Cases per time unit, for drawing every case without bins: each value snapped to the nearest
+ *  multiple of the unit; only the multiples holding cases, ascending. */
+export interface UnitCounts {
+  /** The multiples of the unit, in ms, at most `histogram_top_ms`. */
+  at_ms: number[];
+  /** Cases at each of `at_ms`. */
+  counts: number[];
+}
+
+/** Expected cases per time unit: the independence reference of the view without bins. */
+export interface UnitExpected {
+  /** The multiples of the unit, in ms, at most `histogram_top_ms`. */
+  at_ms: number[];
+  /** Expected cases at each of `at_ms`. */
+  expected: number[];
+}
+
+/** The time between a step and its direct predecessor, and how it relates to the time before. */
+export interface GapDistribution {
+  /** Cases per bin of the time since the predecessor. */
+  histogram: number[];
+  /** Cases with a time since the predecessor above `histogram_top_ms`. */
+  above: number;
+  /** `histogram` in `histogram_fine_bins` bins. */
+  histogram_fine?: number[];
+  /** The durations in bins of `histogram` with fewer than `singles_below` cases, ascending. */
+  singles?: number[];
+  /** Cases per unit of `case_unit_ms` of the time since the predecessor. */
+  units?: UnitCounts;
+  p25_ms: number;
+  median_ms: number;
+  p75_ms: number;
+  /** Expected cases per bin of the time since case start if this step's duration were independent
+   *  of the time until the predecessor (the convolution of both distributions). */
+  reference: number[];
+  /** Expected cases of `reference` above `histogram_top_ms`. */
+  reference_above: number;
+  /** `reference` in `histogram_fine_bins` bins. */
+  reference_fine?: number[];
+  /** The reference per unit of `case_unit_ms`, convolved from the unit counts of the
+   *  predecessor's elapsed time and of `units`, for the view without bins. */
+  reference_units?: UnitExpected;
+  /** Spearman rank correlation between the elapsed time at the predecessor and this duration. */
+  spearman?: number | null;
+  /** Interquartile range of the actual elapsed time over that of the independent sum. */
+  iqr_ratio?: number | null;
+  /** The actual interquartile range `iqr_ratio` divides, where the distributions come from other
+   *  cases than `steps` (the in-memory loaders' cases may be a sample). Not from the engine, where
+   *  it is the step's own `p75_ms - p25_ms`. */
+  actual_iqr_ms?: number;
+  /** Cases that reach this step before its predecessor (events not in time order). Their time
+   *  since the predecessor counts as 0, so the reference and both measures place them later. */
+  out_of_order?: number;
 }
 
 export interface CaseTimeCurve {
@@ -47,6 +122,27 @@ export interface VariantTimeProfile {
   num_cases: number;
   /** One entry per step, aligned with `activities`: elapsed time since case start. */
   steps: StepTimeStats[];
+  /** Upper end of the range the step histograms cover, from 0. */
+  histogram_top_ms?: number;
+  /** Bins of every histogram in `distributions`. */
+  histogram_bins?: number;
+  /** Bins of the `*_fine` histograms: `histogram_bins` times a fixed factor. */
+  histogram_fine_bins?: number;
+  /** The unit the variant's times are rounded to (a day, an hour, ...; 1 ms when not rounded).
+   *  The kernel density curves are at least this wide. */
+  time_resolution_ms?: number;
+  /** Default of the fewest cases (for the reference: expected cases) a bin needs to be drawn as
+   *  part of a distribution; the cases of sparser bins are drawn one by one. */
+  min_bin_cases?: number;
+  /** The `*singles` lists hold the values of bins with fewer cases than this: the largest minimum
+   *  a viewer can choose. */
+  singles_below?: number;
+  /** The unit of the `*units` counts: the time resolution, coarser where `[0, histogram_top_ms]`
+   *  would hold more than about a thousand of them. Absent from hosts without them. */
+  case_unit_ms?: number;
+  /** One entry per step, aligned with `activities`. Only for a request without cases (`case_limit`
+   *  0, no `focus_case`): empty for case pages. Absent from hosts that do not compute them. */
+  distributions?: StepDistribution[];
   /** Cases matching the case query. */
   cases_total: number;
   cases: CaseTimeCurve[];
@@ -142,7 +238,8 @@ export interface InMemoryVariant {
   activities: string[];
   num_cases: number;
   steps: StepTimeStats[];
-  /** The cases to list and overlay (may be a sample). */
+  /** The cases to list and overlay (may be a sample). The step distributions come from these; without
+   *  any, the chart shows percentile bands instead. */
   cases: CaseTimeCurve[];
 }
 
@@ -156,6 +253,19 @@ export function inMemoryVariantTiming(
   counts: { num_untimed_cases?: number } = {},
 ): VariantTimingLoaders {
   const ranked = [...variants].sort((a, b) => b.num_cases - a.num_cases);
+  // Computed on first use, like the engine's per-variant detail.
+  const distributionsOf = new Map<InMemoryVariant, ReturnType<typeof stepDistributions>>();
+  const distributions = (v: InMemoryVariant) => {
+    let d = distributionsOf.get(v);
+    if (!d) {
+      d = stepDistributions(
+        v.cases.map((c) => c.elapsed_ms),
+        v.steps,
+      );
+      distributionsOf.set(v, d);
+    }
+    return d;
+  };
   const medianTotal = (v: InMemoryVariant) => lastOf(v.steps.map((s) => s.median_ms));
   const sortKey: Record<VariantSort, (v: InMemoryVariant) => number> = {
     Frequency: () => 0,
@@ -213,12 +323,17 @@ export function inMemoryVariantTiming(
         const dir = case_sort === "FastestFirst" ? 1 : -1;
         ordered = [...ordered].sort((a, b) => dir * (lastOf(a.elapsed_ms) - lastOf(b.elapsed_ms)));
       }
+      // As the engine: the distributions only for the plot's request, not for case pages. A variant
+      // without cases has nothing to bin: like a host without distributions, it gets the bands.
+      const { distributions: all, ...grid } = v.cases.length > 0 ? distributions(v) : { distributions: [] };
       const base = {
         rank,
         sort_position: bySort.findIndex((e) => e.r === rank),
         activities: v.activities,
         num_cases: v.num_cases,
         steps: v.steps,
+        ...grid,
+        distributions: case_limit === 0 && focus_case === null ? all : [],
       };
       if (focus_case !== null) {
         const at = ordered.findIndex((c) => c.case_id === focus_case);

@@ -10851,11 +10851,12 @@
     "docs": [
       "Per-step timing of the variant with these `activities`, and one page of its cases in",
       "`case_sort` order, filtered by `case_query`. With `focus_case` the page is just that case and",
-      "`focus_index` gives its position. None if no case has that variant."
+      "`focus_index` gives its position. The step distributions come only with a request for no cases",
+      "(`case_limit` 0, no `focus_case`). None if no case has that variant."
     ],
     "module": "app_bindings::variant_timing",
     "source_path": "app-bindings/src/variant_timing.rs",
-    "source_line": 598,
+    "source_line": 1142,
     "args": [
       [
         "event_log",
@@ -11000,6 +11001,40 @@
                 "$ref": "#/$defs/StepTimeStats"
               }
             },
+            "histogram_top_ms": {
+              "description": "Upper end of the range the step histograms cover, from 0.",
+              "type": "number",
+              "format": "double"
+            },
+            "histogram_bins": {
+              "description": "Bins of every histogram in `distributions`.",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "histogram_fine_bins": {
+              "description": "Bins of the `*_fine` histograms: `histogram_bins` times a fixed factor.",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "time_resolution_ms": {
+              "description": "The unit the variant's times are rounded to (a day, an hour, ...; 1 ms when not rounded).\nThe kernel density curves are at least this wide.",
+              "type": "number",
+              "format": "double"
+            },
+            "case_unit_ms": {
+              "description": "The unit of the `*units` counts: the time resolution, coarser where `[0, histogram_top_ms]`\nwould hold more than about a thousand of them.",
+              "type": "number",
+              "format": "double"
+            },
+            "distributions": {
+              "description": "One entry per step, aligned with `activities`. Only for a request without cases\n(`case_limit` 0, no `focus_case`); empty for case pages, which do not need them again.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StepDistribution"
+              }
+            },
             "cases_total": {
               "description": "Cases matching the case query.",
               "type": "integer",
@@ -11028,6 +11063,12 @@
             "activities",
             "num_cases",
             "steps",
+            "histogram_top_ms",
+            "histogram_bins",
+            "histogram_fine_bins",
+            "time_resolution_ms",
+            "case_unit_ms",
+            "distributions",
             "cases_total",
             "cases"
           ]
@@ -11080,6 +11121,217 @@
             "mean_ms"
           ]
         },
+        "StepDistribution": {
+          "description": "Histograms at one step of a variant. All share the profile's `histogram_bins` equal bins over\n`[0, histogram_top_ms]`. See `docs/proposals/variant-timing-histograms.md`.",
+          "type": "object",
+          "properties": {
+            "elapsed": {
+              "description": "Cases per bin of the time since case start.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              }
+            },
+            "elapsed_above": {
+              "description": "Cases above `histogram_top_ms`.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "elapsed_fine": {
+              "description": "`elapsed` in `histogram_fine_bins` bins, for the kernel density curve.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              }
+            },
+            "elapsed_units": {
+              "description": "Cases per unit of `case_unit_ms` of the time since case start, for the view without bins.",
+              "$ref": "#/$defs/UnitCounts"
+            },
+            "gap": {
+              "description": "Time since the predecessor. None at the first step.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GapDistribution"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "elapsed",
+            "elapsed_above",
+            "elapsed_fine",
+            "elapsed_units"
+          ]
+        },
+        "UnitCounts": {
+          "description": "Cases per time unit, for drawing every case without bins: each value is snapped to the nearest\nmultiple of the unit. Only the multiples holding cases, ascending.",
+          "type": "object",
+          "properties": {
+            "at_ms": {
+              "description": "The multiples of the unit, in ms, at most `histogram_top_ms`.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "counts": {
+              "description": "Cases at each of `at_ms`.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              }
+            }
+          },
+          "required": [
+            "at_ms",
+            "counts"
+          ]
+        },
+        "GapDistribution": {
+          "description": "The time between a step and its direct predecessor, and how it relates to the time before.",
+          "type": "object",
+          "properties": {
+            "histogram": {
+              "description": "Cases per bin of the time since the predecessor.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              }
+            },
+            "above": {
+              "description": "Cases with a time since the predecessor above `histogram_top_ms`.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "histogram_fine": {
+              "description": "`histogram` in `histogram_fine_bins` bins.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              }
+            },
+            "units": {
+              "description": "Cases per unit of `case_unit_ms` of the time since the predecessor.",
+              "$ref": "#/$defs/UnitCounts"
+            },
+            "p25_ms": {
+              "type": "number",
+              "format": "double"
+            },
+            "median_ms": {
+              "type": "number",
+              "format": "double"
+            },
+            "p75_ms": {
+              "type": "number",
+              "format": "double"
+            },
+            "reference": {
+              "description": "Expected cases per bin of the time since case start if this step's duration were\nindependent of the time until the predecessor: the predecessor's elapsed-time distribution\nconvolved with the duration distribution.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "reference_above": {
+              "description": "Expected cases of `reference` above `histogram_top_ms`.",
+              "type": "number",
+              "format": "double"
+            },
+            "reference_fine": {
+              "description": "`reference` in `histogram_fine_bins` bins.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "reference_units": {
+              "description": "The reference per unit of `case_unit_ms`, convolved from the unit counts of the\npredecessor's elapsed time and of `units`, for the view without bins.",
+              "$ref": "#/$defs/UnitExpected"
+            },
+            "spearman": {
+              "description": "Spearman rank correlation between the elapsed time at the predecessor and this step's\nduration. None with fewer than 3 cases or no variation.",
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "iqr_ratio": {
+              "description": "Interquartile range of the actual elapsed time over that of the independent sum (exact, not\nlimited to the histogram range). None when the reference's quartiles coincide.",
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "out_of_order": {
+              "description": "Cases that reach this step before its predecessor (events not in time order). Their time\nsince the predecessor counts as 0, so the reference, `spearman` and `iqr_ratio` place them\nlater than they are.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "histogram",
+            "above",
+            "histogram_fine",
+            "units",
+            "p25_ms",
+            "median_ms",
+            "p75_ms",
+            "reference",
+            "reference_above",
+            "reference_fine",
+            "reference_units",
+            "out_of_order"
+          ]
+        },
+        "UnitExpected": {
+          "description": "Expected cases per time unit: the independence reference of the view without bins.",
+          "type": "object",
+          "properties": {
+            "at_ms": {
+              "description": "The multiples of the unit, in ms, at most `histogram_top_ms`.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "expected": {
+              "description": "Expected cases at each of `at_ms`.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            }
+          },
+          "required": [
+            "at_ms",
+            "expected"
+          ]
+        },
         "CaseTimeCurve": {
           "description": "One case with its elapsed time since case start per step, in ms.",
           "type": "object",
@@ -11112,7 +11364,7 @@
     ],
     "module": "app_bindings::variant_timing",
     "source_path": "app-bindings/src/variant_timing.rs",
-    "source_line": 519,
+    "source_line": 1062,
     "args": [
       [
         "event_log",

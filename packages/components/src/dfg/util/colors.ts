@@ -169,7 +169,11 @@ function resolveViaDom(color: string): [number, number, number, number] | null {
   probeEl.style.color = "";
   probeEl.style.color = color;
   if (!probeEl.style.color) return null;
-  const computed = getComputedStyle(probeEl).color;
+  return parseComputedColor(getComputedStyle(probeEl).color);
+}
+
+/** sRGB [r, g, b, a] of a computed `color`: `rgb()`/`rgba()`, or `color(srgb ...)` from `color-mix`. */
+export function parseComputedColor(computed: string): [number, number, number, number] | null {
   const nums = (s: string) =>
     s
       .split(/[,\s/]+/)

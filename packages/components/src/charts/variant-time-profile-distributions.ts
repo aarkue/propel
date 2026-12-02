@@ -83,25 +83,6 @@ export function histogramGrid(steps: StepTimeStats[], n: number, resolutionMs: n
   return { bins: count, top: count * perBin * resolutionMs, step: resolutionMs };
 }
 
-/** Default of the fewest cases a bin needs to be drawn as part of a distribution: every bin, no
- *  single cases. Mirrors `MIN_BIN_CASES`. */
-export const MIN_BIN_CASES = 1;
-/** The single values are listed for bins with fewer cases than this, the largest minimum a viewer
- *  can choose. Mirrors `SINGLES_BELOW`. */
-export const SINGLES_BELOW = 20;
-
-/** The values (from 0) in bins with fewer than {@link SINGLES_BELOW} of them (`counts` per bin),
- *  ascending; values above the top left out. Mirrors `singles` in the engine. */
-export function singles(values: number[], counts: number[], grid: Grid): number[] {
-  return values
-    .filter((v) => {
-      const b = binOf(v, grid);
-      return b >= 0 && counts[b] < SINGLES_BELOW;
-    })
-    .map((v) => Math.max(0, v))
-    .sort((a, b) => a - b);
-}
-
 /** Most units over `[0, top]` in the view without bins; a coarser unit beyond. */
 const MAX_UNITS = 1000;
 
@@ -209,7 +190,9 @@ export function convolve(a: Binned, b: Binned, n: number, grid: Grid): number[] 
   return out;
 }
 
-/** The `q`-quantile of `a + b` over all pairs (both sorted ascending, non-empty), by bisection. */
+/** The `q`-quantile of `a + b` over all pairs (both sorted ascending, non-empty), by bisection. The
+ *  tolerance is relative to the quantile, as one far outlier would make a tolerance relative to the
+ *  range coarse. */
 export function sumQuantile(a: number[], b: number[], q: number): number {
   const target = q * a.length * b.length;
   const countLe = (t: number) => {
@@ -223,8 +206,7 @@ export function sumQuantile(a: number[], b: number[], q: number): number {
   };
   let lo = a[0] + b[0];
   let hi = a[a.length - 1] + b[b.length - 1];
-  const tolerance = (hi - lo) * 1e-4;
-  while (hi - lo > tolerance && hi - lo > 0) {
+  while (hi - lo > 1e-6 * Math.max(1, Math.abs(hi))) {
     const mid = (lo + hi) / 2;
     if (countLe(mid) >= target) hi = mid;
     else lo = mid;
@@ -294,8 +276,6 @@ export function stepDistributions(
   histogram_bins: number;
   histogram_fine_bins: number;
   time_resolution_ms: number;
-  min_bin_cases: number;
-  singles_below: number;
   case_unit_ms: number;
   distributions: StepDistribution[];
 } {
@@ -308,10 +288,8 @@ export function stepDistributions(
     const at = curves.map((e) => e[s]);
     const [elapsed, elapsed_above] = binCounts(at, grid);
     const [elapsed_fine] = binCounts(at, fine);
-    const elapsed_singles = singles(at, elapsed, grid);
     const elapsed_units = unitCounts(at, unit, grid.top);
-    if (s === 0 || n === 0)
-      return { elapsed, elapsed_above, elapsed_fine, elapsed_singles, elapsed_units, gap: null };
+    if (s === 0 || n === 0) return { elapsed, elapsed_above, elapsed_fine, elapsed_units, gap: null };
     const before = curves.map((e) => e[s - 1]);
     const durations = curves.map((e) => Math.max(0, e[s] - e[s - 1]));
     const [histogram, above] = binCounts(durations, grid);
@@ -333,7 +311,6 @@ export function stepDistributions(
       histogram,
       above,
       histogram_fine: fineDurations.counts,
-      singles: singles(durations, histogram, grid),
       units: durationUnits,
       reference_units: convolveUnits(unitCounts(before, unit, grid.top), durationUnits, n, unit, grid.top),
       p25_ms: quantile(sortedDurations, 0.25),
@@ -347,15 +324,13 @@ export function stepDistributions(
       actual_iqr_ms: actualIqr,
       out_of_order: curves.filter((e) => e[s] < e[s - 1]).length,
     };
-    return { elapsed, elapsed_above, elapsed_fine, elapsed_singles, elapsed_units, gap };
+    return { elapsed, elapsed_above, elapsed_fine, elapsed_units, gap };
   });
   return {
     histogram_top_ms: grid.top,
     histogram_bins: grid.bins,
     histogram_fine_bins: fine.bins,
     time_resolution_ms: resolution,
-    min_bin_cases: MIN_BIN_CASES,
-    singles_below: SINGLES_BELOW,
     case_unit_ms: unit,
     distributions,
   };

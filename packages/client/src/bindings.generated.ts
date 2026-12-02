@@ -1416,16 +1416,6 @@ histogram_fine_bins: number
  */
 time_resolution_ms: number
 /**
- * Default of the fewest cases (for the reference: expected cases) a bin needs to be drawn as
- * part of a distribution; the cases of sparser bins are drawn one by one.
- */
-min_bin_cases: number
-/**
- * The `*singles` lists hold the values of bins with fewer cases than this: the largest
- * minimum a viewer can choose.
- */
-singles_below: number
-/**
  * The unit of the `*units` counts: the time resolution, coarser where `[0, histogram_top_ms]`
  * would hold more than about a thousand of them.
  */
@@ -1477,11 +1467,6 @@ elapsed_above: number
  * `elapsed` in `histogram_fine_bins` bins, for the kernel density curve.
  */
 elapsed_fine: number[]
-/**
- * The values in bins of `elapsed` with fewer than `singles_below` cases, ascending: those in
- * bins below the chosen minimum are drawn one by one instead of as part of a distribution.
- */
-elapsed_singles: number[]
 elapsed_units: UnitCounts
 /**
  * Time since the predecessor. None at the first step.
@@ -1519,10 +1504,6 @@ above: number
  * `histogram` in `histogram_fine_bins` bins.
  */
 histogram_fine: number[]
-/**
- * The durations in bins of `histogram` with fewer than `singles_below` cases, ascending.
- */
-singles: number[]
 units: UnitCounts1
 p25_ms: number
 median_ms: number

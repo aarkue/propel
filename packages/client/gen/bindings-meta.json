@@ -10856,7 +10856,7 @@
     ],
     "module": "app_bindings::variant_timing",
     "source_path": "app-bindings/src/variant_timing.rs",
-    "source_line": 1169,
+    "source_line": 1142,
     "args": [
       [
         "event_log",
@@ -11023,18 +11023,6 @@
               "type": "number",
               "format": "double"
             },
-            "min_bin_cases": {
-              "description": "Default of the fewest cases (for the reference: expected cases) a bin needs to be drawn as\npart of a distribution; the cases of sparser bins are drawn one by one.",
-              "type": "integer",
-              "format": "uint32",
-              "minimum": 0
-            },
-            "singles_below": {
-              "description": "The `*singles` lists hold the values of bins with fewer cases than this: the largest\nminimum a viewer can choose.",
-              "type": "integer",
-              "format": "uint32",
-              "minimum": 0
-            },
             "case_unit_ms": {
               "description": "The unit of the `*units` counts: the time resolution, coarser where `[0, histogram_top_ms]`\nwould hold more than about a thousand of them.",
               "type": "number",
@@ -11079,8 +11067,6 @@
             "histogram_bins",
             "histogram_fine_bins",
             "time_resolution_ms",
-            "min_bin_cases",
-            "singles_below",
             "case_unit_ms",
             "distributions",
             "cases_total",
@@ -11163,14 +11149,6 @@
                 "minimum": 0
               }
             },
-            "elapsed_singles": {
-              "description": "The values in bins of `elapsed` with fewer than `singles_below` cases, ascending: those in\nbins below the chosen minimum are drawn one by one instead of as part of a distribution.",
-              "type": "array",
-              "items": {
-                "type": "number",
-                "format": "double"
-              }
-            },
             "elapsed_units": {
               "description": "Cases per unit of `case_unit_ms` of the time since case start, for the view without bins.",
               "$ref": "#/$defs/UnitCounts"
@@ -11191,7 +11169,6 @@
             "elapsed",
             "elapsed_above",
             "elapsed_fine",
-            "elapsed_singles",
             "elapsed_units"
           ]
         },
@@ -11248,14 +11225,6 @@
                 "type": "integer",
                 "format": "uint32",
                 "minimum": 0
-              }
-            },
-            "singles": {
-              "description": "The durations in bins of `histogram` with fewer than `singles_below` cases, ascending.",
-              "type": "array",
-              "items": {
-                "type": "number",
-                "format": "double"
               }
             },
             "units": {
@@ -11326,7 +11295,6 @@
             "histogram",
             "above",
             "histogram_fine",
-            "singles",
             "units",
             "p25_ms",
             "median_ms",
@@ -11396,7 +11364,7 @@
     ],
     "module": "app_bindings::variant_timing",
     "source_path": "app-bindings/src/variant_timing.rs",
-    "source_line": 1089,
+    "source_line": 1062,
     "args": [
       [
         "event_log",

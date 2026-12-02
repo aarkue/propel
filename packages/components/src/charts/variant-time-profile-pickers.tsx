@@ -52,6 +52,7 @@ export function VariantPicker({
   onSortChange,
   totalCases,
   numVariants,
+  untimedCases,
   fmt,
   onStep,
   canStep,
@@ -63,6 +64,8 @@ export function VariantPicker({
   onSortChange: (sort: VariantSort) => void;
   totalCases: number;
   numVariants: number;
+  /** Cases left out because an event has no timestamp. */
+  untimedCases: number;
   fmt: (ms: number) => string;
   onStep: (delta: -1 | 1) => void;
   canStep: { prev: boolean; next: boolean };
@@ -76,7 +79,7 @@ export function VariantPicker({
       value={selected ? getVariantKey(selected) : null}
       selectedItem={selected}
       onChange={(_, v) => v && onSelect(v)}
-      searchPlaceholder="Activities in order, e.g. 'create send pay', or #rank"
+      searchPlaceholder="Activities in order, e.g., 'create send pay', or #rank"
       renderItem={(v) => <TimeProfileVariantRow variant={v} share={share(v)} fmt={fmt} />}
       renderValue={(v) =>
         v && <TimeProfileVariantRow variant={{ ...v, matched: [] }} share={share(v)} fmt={fmt} />
@@ -105,7 +108,8 @@ export function VariantPicker({
             ? "Loading..."
             : list.query.trim()
               ? `${list.total.toLocaleString("en")} of ${numVariants.toLocaleString("en")} variants match.`
-              : `${numVariants.toLocaleString("en")} variants.`}{" "}
+              : `${numVariants.toLocaleString("en")} variants, ${totalCases.toLocaleString("en")} cases.`}{" "}
+          {untimedCases > 0 && `${untimedCases.toLocaleString("en")} cases without timestamps are left out. `}
           Time is the median from case start to the last step.
         </Text>
       }

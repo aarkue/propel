@@ -1,10 +1,11 @@
-import { Checkbox, SegmentedControl, Slider, Text, usePagedList } from "@r4pm/components/ui";
+import { SegmentedControl, Separator, Text, Tooltip, usePagedList } from "@r4pm/components/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PiInfo } from "react-icons/pi";
 import type { PlotParams } from "react-plotly.js";
 import { useViewSetting } from "../viewer/view-state";
 import { ErrorState } from "../feedback/ErrorState";
 import { LoadingState } from "../feedback/LoadingState";
-import { flattenColor, hexTriple, softBadgeStyle } from "../dfg/util/colors";
+import { flattenColor, hexTriple, parseComputedColor, softBadgeStyle } from "../dfg/util/colors";
 import { useColorOf, useViewerConfig } from "../viewer/viewer-config";
 import { ThemedPlot as Plot, usePlotColors } from "./themed-plot";
 import {
@@ -36,87 +37,12 @@ const COLOR_CASE = "#EF5F00";
 const SHAPES: readonly DistributionShape[] = ["bars", "curve", "strip", "cases"];
 const ANCHORS: readonly GapAnchor[] = ["zero", "predecessor"];
 
-function Toggle({
-  checked,
-  onChange,
-  label,
-  disabled,
-  title,
-}: {
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label: string;
-  disabled?: boolean;
-  title?: string;
-}) {
-  return (
-    <Text
-      as="label"
-      size="1"
-      title={title}
-      color={disabled ? "gray" : undefined}
-      style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-    >
-      <Checkbox
-        size="1"
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={(v) => onChange(v === true)}
-      />
-      {label}
-    </Text>
-  );
-}
-
-/** The fewest cases a bin needs to be drawn as part of a distribution; sparser bins' cases are
- *  drawn one by one. Applied on release, as every distribution is redrawn. */
-function MinCasesSlider({
-  value,
-  max,
-  onChange,
-}: {
-  value: number;
-  max: number;
-  onChange: (n: number) => void;
-}) {
-  const [drag, setDrag] = useState<number | null>(null);
-  // Radix reports a key press's change after its commit, so the drag ends when the value arrives.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on each new value
-  useEffect(() => setDrag(null), [value]);
-  const shown = drag ?? value;
-  return (
-    <Text
-      as="label"
-      size="1"
-      title="Bins with fewer cases are left out of the distributions (bars, curves, strips and the reference alike); their cases are drawn one by one instead"
-      style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
-    >
-      Single cases below
-      <Slider
-        size="1"
-        style={{ width: 90 }}
-        min={1}
-        max={max}
-        step={1}
-        value={[shown]}
-        onValueChange={([n]) => setDrag(n)}
-        onValueCommit={([n]) => {
-          if (n !== value) onChange(n);
-          else setDrag(null);
-        }}
-        aria-label="Fewest cases per bin"
-      />
-      <span style={{ minWidth: "2ch", textAlign: "right" }}>{shown}</span>
-    </Text>
-  );
-}
-
 function defaultFormat(ms: number): string {
   const u = pickTimeUnit(ms);
   return `${Math.round((ms / u.ms) * 10) / 10} ${u.label}`;
 }
 
-/** `css` (e.g. a `color-mix` with `Canvas`) as an `rgb()` Plotly takes, resolved inside `host` so
+/** `css` (e.g., a `color-mix` with `Canvas`) as an `rgb()` Plotly takes, resolved inside `host` so
  *  system colors and tokens follow its theme. `fallback` outside the DOM or when unparseable. */
 function resolveColor(host: HTMLElement | null, css: string, fallback: string): string {
   if (!host || typeof getComputedStyle === "undefined") return fallback;
@@ -124,19 +50,44 @@ function resolveColor(host: HTMLElement | null, css: string, fallback: string): 
   probe.style.display = "none";
   probe.style.color = css;
   host.appendChild(probe);
-  const computed = getComputedStyle(probe).color;
+  const rgba = parseComputedColor(getComputedStyle(probe).color);
   probe.remove();
-  const rgb = computed.match(/^rgba?\(([^)]+)\)/);
-  if (rgb) return computed;
-  const srgb = computed.match(/^color\(srgb\s+([^)]+)\)/);
-  if (!srgb) return fallback;
-  const [r, g, b, a = 1] = srgb[1]
-    .split(/[\s/]+/)
-    .filter(Boolean)
-    .map(Number);
-  if ([r, g, b, a].some(Number.isNaN)) return fallback;
-  return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${a})`;
+  if (!rgba) return fallback;
+  const [r, g, b, a] = rgba;
+  return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${a})`;
 }
+
+/** Row label, at the height of the first line of controls when the row wraps. */
+function RowLabel({ children, title }: { children: string; title?: string }) {
+  return (
+    <Text size="1" weight="medium" color="gray" title={title} style={{ lineHeight: "32px" }}>
+      {children}
+    </Text>
+  );
+}
+
+/** A labeled control with an explanation when hovering its label. */
+function Option({ label, help, children }: { label: string; help: string; children: React.ReactNode }) {
+  return (
+    <div style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
+      <Tooltip content={help}>
+        <Text
+          size="1"
+          color="gray"
+          style={{ display: "inline-flex", alignItems: "center", gap: 3, cursor: "help" }}
+        >
+          {label}
+          <PiInfo />
+        </Text>
+      </Tooltip>
+      {children}
+    </div>
+  );
+}
+
+type Legend = { legendgroup?: string; name?: string; showlegend?: boolean };
+/** What a legend click hides: the trace's legend group, or the trace alone. */
+const legendKey = (t: unknown) => (t as Legend | undefined)?.legendgroup ?? (t as Legend | undefined)?.name;
 
 /** Plot margins left and right, for the chevrons' width. */
 const MARGIN_X = 64 + 16;
@@ -197,10 +148,10 @@ const CASE_SORTS: readonly CaseSort[] = ["LogOrder", "FastestFirst", "SlowestFir
 
 export type VariantTimeProfileChartProps = VariantTimingLoaders;
 
-/** Schwanen-Küsters plot: per variant, the elapsed time since case start at each step as median and
- *  mean, with each step's distribution (bars, curve, strip or every case), the transition time to
+/** Schwanen-Kuesters plot: per variant, the elapsed time since case start at each step as median,
+ *  mean and percentile bands, with each step's distribution (bars, curve, strip or every case), the transition time to
  *  the next step and the reference for independent transitions; optionally with one case overlaid.
- *  Hosts without distributions get percentile bands instead. For data already in memory, use
+ *  Hosts without distributions get only the bands. For data already in memory, use
  *  `inMemoryVariantTiming` as the loaders. */
 export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTimeProfileChartProps) {
   const fmt = useViewerConfig({}).format?.duration ?? defaultFormat;
@@ -219,18 +170,13 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
   const variantSort = oneOf(storedVariantSort, VARIANT_SORTS, "Frequency");
   const caseId = typeof storedCaseId === "string" ? storedCaseId : null;
   const caseSort = oneOf(storedCaseSort, CASE_SORTS, "LogOrder");
-  const [showMean, setShowMean] = useViewSetting("mean", true);
-  // Only for hosts without distributions, which show percentile bands instead.
-  const [showBands, setShowBands] = useViewSetting("bands", true);
-  const [showElapsed, setShowElapsed] = useViewSetting("distElapsed", true);
-  const [showGap, setShowGap] = useViewSetting("distGap", true);
-  const [showReference, setShowReference] = useViewSetting("distReference", true);
+  // Legend groups (or names) hidden by a click on their legend entry.
+  const [storedHidden, setHidden] = useViewSetting<unknown>("hiddenSeries", []);
+  const hidden = isStringArray(storedHidden) ? storedHidden : [];
   const [storedShape, setShape] = useViewSetting<unknown>("distShape", "bars");
   const [storedAnchor, setAnchor] = useViewSetting<unknown>("gapAnchor", "zero");
   const shape = oneOf(storedShape, SHAPES, "bars");
   const anchor = oneOf(storedAnchor, ANCHORS, "zero");
-  // Null until moved: then the host's default applies.
-  const [storedMinCases, setMinCases] = useViewSetting<unknown>("minBinCases", null);
   const [meta, setMeta] = useState<Omit<VariantTimingPage, "total" | "rows"> | null>(null);
   const [overlay, setOverlay] = useState<CaseTimeCurve | null>(null);
   // Position of `overlay` in `caseSort` order, for prev/next. -1 when unknown.
@@ -266,7 +212,7 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
       ? () =>
           loadProfile({
             activities,
-            variant_sort: variantSort,
+            variant_sort: "Frequency",
             case_query: "",
             case_sort: "LogOrder",
             case_offset: 0,
@@ -274,23 +220,33 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
             focus_case: null,
           })
       : null,
-    [loadProfile, actsKey, variantSort],
+    [loadProfile, actsKey],
   );
   const profile = profileState.data?.activities.join("\u0000") === actsKey ? profileState.data : undefined;
-  // The slider reaches up to the largest minimum the host lists single cases for. Without such a
-  // list (hosts before the minimum) there is no minimum and no slider.
+  // The position in the chosen sort comes from a separate request for one case. A sort change then
+  // does not reload the distributions.
+  const positionState = useLatestAsync(
+    activities
+      ? () =>
+          loadProfile({
+            activities,
+            variant_sort: variantSort,
+            case_query: "",
+            case_sort: "LogOrder",
+            case_offset: 0,
+            case_limit: 1,
+            focus_case: null,
+          })
+      : null,
+    [loadProfile, actsKey, variantSort],
+  );
+  const sortPosition =
+    positionState.data?.activities.join("\u0000") === actsKey ? positionState.data.sort_position : undefined;
   // Hosts without unit counts have no view without bins.
   const hasUnits = profile?.case_unit_ms !== undefined;
-  // Hosts without distributions get percentile bands, and none of the distributions' controls.
+  // Hosts without distributions get none of the distributions' controls.
   const hasDistributions = !profile || (profile.distributions?.length ?? 0) > 0;
   const drawnShape = shape === "cases" && profile && !hasUnits ? "bars" : shape;
-  const singlesBelow = profile?.singles_below ?? 0;
-  const minCases =
-    singlesBelow <= 1
-      ? (profile?.min_bin_cases ?? 0)
-      : typeof storedMinCases === "number" && Number.isFinite(storedMinCases)
-        ? Math.min(singlesBelow, Math.max(1, Math.round(storedMinCases)))
-        : Math.min(singlesBelow, profile?.min_bin_cases ?? 0);
 
   // Start on the most frequent variant, and fall back to it when the stored one is not in this log.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-check only when the inputs change
@@ -353,8 +309,8 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
   }, [actsKey, caseId, caseSort, loadProfile]);
 
   const stepVariant = (delta: -1 | 1) => {
-    if (!profile) return;
-    fetchVariants({ query: "", sort: variantSort, offset: profile.sort_position + delta, limit: 1 }).then(
+    if (sortPosition === undefined) return;
+    fetchVariants({ query: "", sort: variantSort, offset: sortPosition + delta, limit: 1 }).then(
       (p) => p.rows[0] && selectVariant(p.rows[0].activities),
     );
   };
@@ -423,7 +379,6 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
           // The cases the distributions come from (in memory, maybe a sample): each is in a bin or above.
           numCases: d ? d.elapsed.reduce((n, c) => n + c, d.elapsed_above) : variant.num_cases,
           predecessor,
-          dashed: showElapsed && showReference,
           fmt,
         }))
           text += `<br>${line}`;
@@ -437,55 +392,57 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
         const base = anchor === "predecessor" ? s.median_ms : 0;
         const h = topMs / next.histogram.length;
         const beyond = next.histogram.reduce((n, c, b) => (base + b * h >= topMs ? n + c : n), next.above);
-        if (showGap && beyond > 0) text += `<br>${cases(beyond)} beyond the axis`;
+        if (beyond > 0) text += `<br>${cases(beyond)} above the axis`;
       }
       return text;
     });
-    // Hosts without distributions: the percentile bands instead.
-    const band = (lo: keyof StepTimeStats, hi: keyof StepTimeStats, name: string, alpha: number) => [
-      {
-        type: "scatter" as const,
-        mode: "lines" as const,
-        x,
-        y: pick(lo),
-        line: { width: 0 },
-        hoverinfo: "skip" as const,
-        showlegend: false,
-        legendgroup: name,
-      },
-      {
-        type: "scatter" as const,
-        mode: "lines" as const,
-        x,
-        y: pick(hi),
-        line: { width: 0 },
-        fill: "tonexty" as const,
-        fillcolor: `rgba(62, 99, 221, ${alpha})`,
-        hoverinfo: "skip" as const,
-        name,
-        legendgroup: name,
-      },
-    ];
+    // Shapes in the "between" layer, below every trace (Strip's heatmaps included), with an empty
+    // stand-in trace for the legend entry.
+    const bandOf = (lo: keyof StepTimeStats, hi: keyof StepTimeStats, name: string, alpha: number) => {
+      const fillcolor = `rgba(62, 99, 221, ${alpha})`;
+      const [los, his] = [pick(lo), pick(hi)];
+      const corners = [
+        ...x.map((xi, i) => `${xi},${los[i]}`),
+        ...x.map((xi, i) => `${xi},${his[i]}`).reverse(),
+      ];
+      return {
+        shape: {
+          type: "path",
+          path: `M ${corners.join(" L ")} Z`,
+          fillcolor,
+          line: { width: 0 },
+          layer: "between",
+          name,
+        },
+        legend: {
+          type: "scatter" as const,
+          mode: "lines" as const,
+          x: [null],
+          y: [null],
+          fill: "toself" as const,
+          fillcolor,
+          line: { width: 0 },
+          hoverinfo: "skip" as const,
+          name,
+          legendgroup: name,
+        },
+      };
+    };
+    const bands = [bandOf("p10_ms", "p90_ms", "10-90%", 0.06), bandOf("p25_ms", "p75_ms", "25-75%", 0.12)];
     const traces: PlotParams["data"] = [
-      ...(dists.length === 0 && showBands
-        ? [...band("p10_ms", "p90_ms", "10-90%", 0.12), ...band("p25_ms", "p75_ms", "25-75%", 0.22)]
-        : []),
+      ...bands.map((b) => b.legend),
       ...distributionTraces({
         steps: variant.steps,
         distributions: dists,
         topMs,
         y,
         shape: drawnShape,
-        showElapsed,
-        showGap,
-        showReference,
         anchor,
         fmt,
         overlay: overlay?.elapsed_ms,
         resolutionMs: variant.time_resolution_ms,
         activities: variant.activities,
         stepColors: hexes.map((hex) => hexTriple(hex).join(", ")),
-        minBinCases: minCases,
         caseUnitMs: variant.case_unit_ms,
       }),
       {
@@ -499,19 +456,15 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
         text: hover,
         hovertemplate: "%{text}<extra></extra>",
       },
-      ...(showMean
-        ? [
-            {
-              type: "scatter" as const,
-              mode: "lines" as const,
-              x,
-              y: pick("mean_ms"),
-              name: "Mean",
-              line: { color: COLOR_VARIANT, width: 2, dash: "dash" as const },
-              hoverinfo: "skip" as const,
-            },
-          ]
-        : []),
+      {
+        type: "scatter",
+        mode: "lines",
+        x,
+        y: pick("mean_ms"),
+        name: "Mean",
+        line: { color: COLOR_VARIANT, width: 2, dash: "dash" },
+        hoverinfo: "skip",
+      },
       ...(overlay
         ? [
             {
@@ -520,6 +473,7 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
               x,
               y: overlay.elapsed_ms.map((ms) => y(Math.min(ms, topMs))),
               name: `Case ${overlay.case_id}`,
+              legendgroup: "case",
               line: { color: COLOR_CASE, width: 2 },
               marker: {
                 color: COLOR_CASE,
@@ -533,21 +487,8 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
           ]
         : []),
     ];
-    return { traces, activities: variant.activities, x, topMs, unit };
-  }, [
-    profile,
-    overlay,
-    showMean,
-    showBands,
-    showElapsed,
-    showGap,
-    showReference,
-    drawnShape,
-    anchor,
-    minCases,
-    fmt,
-    activityColor,
-  ]);
+    return { traces, bands: bands.map((b) => b.shape), activities: variant.activities, x, topMs, unit };
+  }, [profile, overlay, drawnShape, anchor, fmt, activityColor]);
 
   // The variant picker's chip colors, resolved in this theme inside the plot's container.
   const chipActivities = drawn?.activities;
@@ -566,7 +507,7 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
 
   const plot = useMemo(() => {
     if (!drawn) return null;
-    const { activities: steps, x, topMs, unit } = drawn;
+    const { activities: steps, x, topMs, unit, bands } = drawn;
     const chevrons = chevronAxis(steps, chips, plotWidth / steps.length);
     const layout: PlotParams["layout"] = {
       autosize: true,
@@ -576,9 +517,19 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
       // Left-aligned also where the label flips left of its point (the last step): the hovers'
       // lines are indented and headed, and read like a list.
       hoverlabel: { align: "left" },
-      legend: { orientation: "h", y: 1.02, yanchor: "bottom", x: 0, font: { size: 11 } },
+      legend: {
+        orientation: "h",
+        y: 1.02,
+        yanchor: "bottom",
+        x: 0,
+        font: { size: 11 },
+        title: { text: "Click to show or hide:", font: { size: 11, color: "gray" } },
+      },
       // The steps are labeled by the variant's chevrons below the plot, not by tick labels.
-      shapes: chevrons.shapes as PlotParams["layout"]["shapes"],
+      shapes: [
+        ...bands.filter((b) => !hidden.includes(b.name)),
+        ...chevrons.shapes,
+      ] as PlotParams["layout"]["shapes"],
       annotations: chevrons.annotations as PlotParams["layout"]["annotations"],
       xaxis: {
         range: [-0.5, steps.length - 0.5],
@@ -594,8 +545,14 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
         automargin: true,
       },
     };
-    return { traces: drawn.traces, layout };
-  }, [drawn, chips, plotWidth]);
+    // A hidden legend entry stays greyed out; the other traces of its group are removed.
+    const traces = drawn.traces.map((t) => {
+      const key = legendKey(t);
+      if (!key || !hidden.includes(key)) return t;
+      return { ...t, visible: (t as Legend).showlegend === false ? false : ("legendonly" as const) };
+    });
+    return { traces, layout };
+  }, [drawn, chips, plotWidth, hidden]);
 
   if (meta && meta.num_variants === 0) {
     return (
@@ -623,103 +580,95 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
       <div
         data-export-ignore
         style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "6px 12px",
-          flexWrap: "wrap",
+          display: "grid",
+          gridTemplateColumns: "auto minmax(0, 1fr)",
+          alignItems: "start",
+          gap: "4px 8px",
           padding: "4px 8px",
         }}
       >
-        <div style={{ display: "flex", width: "100%", minWidth: 0 }}>
-          <VariantPicker
-            list={variants}
-            selected={selected}
-            onSelect={(v) => selectVariant(v.activities)}
-            sort={variantSort}
-            onSortChange={setVariantSort}
-            totalCases={meta?.num_timed_cases ?? 0}
-            numVariants={meta?.num_variants ?? 0}
-            fmt={fmt}
-            onStep={stepVariant}
-            canStep={{
-              prev: !!profile && profile.sort_position > 0,
-              next: !!profile && !!meta && profile.sort_position + 1 < meta.num_variants,
-            }}
-          />
-        </div>
-        <CasePicker
-          list={cases}
-          steps={profile?.steps ?? []}
-          numCases={profile?.num_cases ?? 0}
-          selected={overlay}
-          onSelect={(c, index) => {
-            setOverlay(c);
-            setCaseId(c?.case_id ?? null);
-            setCaseIndex(cases.query.trim() || !c ? -1 : index);
-          }}
-          sort={caseSort}
-          onSortChange={(s) => {
-            setCaseSort(s);
-          }}
+        <RowLabel
+          title={
+            meta
+              ? `${meta.num_variants.toLocaleString("en")} variants, ${meta.num_timed_cases.toLocaleString("en")} cases` +
+                (meta.num_untimed_cases > 0
+                  ? `, ${meta.num_untimed_cases.toLocaleString("en")} without timestamps left out`
+                  : "")
+              : undefined
+          }
+        >
+          Variant
+        </RowLabel>
+        <VariantPicker
+          list={variants}
+          selected={selected}
+          onSelect={(v) => selectVariant(v.activities)}
+          sort={variantSort}
+          onSortChange={setVariantSort}
+          totalCases={meta?.num_timed_cases ?? 0}
+          numVariants={meta?.num_variants ?? 0}
+          untimedCases={meta?.num_untimed_cases ?? 0}
           fmt={fmt}
-          onStep={stepCase}
+          onStep={stepVariant}
           canStep={{
-            prev: caseIndex > 0,
-            next: !!profile && caseIndex + 1 < profile.num_cases,
+            prev: sortPosition !== undefined && sortPosition > 0,
+            next: sortPosition !== undefined && !!meta && sortPosition + 1 < meta.num_variants,
           }}
         />
-        <Toggle checked={showMean} onChange={setShowMean} label="Mean" />
-        {hasDistributions ? (
-          <>
-            <Toggle checked={showElapsed} onChange={setShowElapsed} label="Since case start" />
-            <Toggle
-              checked={showReference}
-              onChange={setShowReference}
-              disabled={!showElapsed}
-              label="Independent reference"
-              title="Where the step would be if its duration did not depend on the time before it: the predecessor's times convolved with this step's durations"
-            />
-            <Toggle checked={showGap} onChange={setShowGap} label="Transition time" />
-            {showGap && (
-              <SegmentedControl.Root
-                size="1"
-                value={anchor}
-                onValueChange={(v) => setAnchor(v)}
-                title="Where the transition time to the next step starts"
+        <RowLabel>Case</RowLabel>
+        <div
+          style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px 12px", minWidth: 0 }}
+        >
+          <CasePicker
+            list={cases}
+            steps={profile?.steps ?? []}
+            numCases={profile?.num_cases ?? 0}
+            selected={overlay}
+            onSelect={(c, index) => {
+              setOverlay(c);
+              setCaseId(c?.case_id ?? null);
+              setCaseIndex(cases.query.trim() || !c ? -1 : index);
+            }}
+            sort={caseSort}
+            onSortChange={setCaseSort}
+            fmt={fmt}
+            onStep={stepCase}
+            canStep={{
+              prev: caseIndex > 0,
+              next: !!profile && caseIndex + 1 < profile.num_cases,
+            }}
+          />
+          {hasDistributions && (
+            <div
+              style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto", flexWrap: "wrap" }}
+            >
+              <Option
+                label="Transitions start at"
+                help="Transition times are drawn right of each step. Starting at 0, they read off the y-axis as durations. Starting at the step's median time since case start, they show when the next step is reached."
               >
-                <SegmentedControl.Item value="zero">From 0</SegmentedControl.Item>
-                <SegmentedControl.Item value="predecessor">From step median</SegmentedControl.Item>
-              </SegmentedControl.Root>
-            )}
-            {/* The shape drawn: a stored "cases" shows as bars on hosts without unit counts. */}
-            <SegmentedControl.Root size="1" value={drawnShape} onValueChange={(v) => setShape(v)}>
-              <SegmentedControl.Item value="bars">Bars</SegmentedControl.Item>
-              <SegmentedControl.Item value="curve">Curve</SegmentedControl.Item>
-              <SegmentedControl.Item value="strip">Strip</SegmentedControl.Item>
-              {(!profile || hasUnits) && (
-                <SegmentedControl.Item
-                  value="cases"
-                  title="Every case at its time unit (a day, an hour, ...), no bins"
-                >
-                  Cases
-                </SegmentedControl.Item>
-              )}
-            </SegmentedControl.Root>
-            {singlesBelow > 1 && drawnShape !== "cases" && (showElapsed || showGap) && (
-              <MinCasesSlider value={minCases} max={singlesBelow} onChange={setMinCases} />
-            )}
-          </>
-        ) : (
-          <Toggle checked={showBands} onChange={setShowBands} label="Percentile bands" />
-        )}
-        {meta && (
-          <Text size="1" color="gray">
-            {meta.num_variants.toLocaleString("en")} variants, {meta.num_timed_cases.toLocaleString("en")}{" "}
-            cases
-            {meta.num_untimed_cases > 0 &&
-              `, ${meta.num_untimed_cases.toLocaleString("en")} without timestamps skipped`}
-          </Text>
-        )}
+                <SegmentedControl.Root size="1" value={anchor} onValueChange={(v) => setAnchor(v)}>
+                  <SegmentedControl.Item value="zero">0</SegmentedControl.Item>
+                  <SegmentedControl.Item value="predecessor">Step median</SegmentedControl.Item>
+                </SegmentedControl.Root>
+              </Option>
+              <Separator orientation="vertical" />
+              <Option
+                label="Draw as"
+                help="Shape of the distributions at each step. Bars and Strip show histograms, Curve a kernel density estimate, and Cases every case at its time unit (e.g., one day) without bins."
+              >
+                {/* A stored "cases" shows as bars on hosts without unit counts. */}
+                <SegmentedControl.Root size="1" value={drawnShape} onValueChange={(v) => setShape(v)}>
+                  <SegmentedControl.Item value="bars">Bars</SegmentedControl.Item>
+                  <SegmentedControl.Item value="curve">Curve</SegmentedControl.Item>
+                  <SegmentedControl.Item value="strip">Strip</SegmentedControl.Item>
+                  {(!profile || hasUnits) && (
+                    <SegmentedControl.Item value="cases">Cases</SegmentedControl.Item>
+                  )}
+                </SegmentedControl.Root>
+              </Option>
+            </div>
+          )}
+        </div>
       </div>
       <div
         ref={setPlotEl}
@@ -734,6 +683,12 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
             config={{ displaylogo: false, displayModeBar: false, responsive: true }}
             style={{ width: "100%", height: "100%" }}
             useResizeHandler
+            onLegendClick={(e) => {
+              const key = legendKey(e.data[e.curveNumber]);
+              if (key) setHidden(hidden.includes(key) ? hidden.filter((k) => k !== key) : [...hidden, key]);
+              return false;
+            }}
+            onLegendDoubleClick={() => false}
           />
         ) : (
           <LoadingState label="computing variant timing" slowAfterMs={8000} />

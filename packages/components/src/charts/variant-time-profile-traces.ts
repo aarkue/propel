@@ -4,7 +4,6 @@
 // two axes shows how one step leads to the next. See docs/proposals/variant-timing-histograms.md.
 import type { PlotParams } from "react-plotly.js";
 import type { StepDistribution, StepTimeStats, UnitCounts, UnitExpected } from "./variant-time-profile-data";
-import { binOf, type Grid } from "./variant-time-profile-distributions";
 
 type Trace = PlotParams["data"][number];
 
@@ -32,9 +31,6 @@ export interface DistributionTraceOptions {
   /** ms to y-axis units. */
   y: (ms: number) => number;
   shape: DistributionShape;
-  showElapsed: boolean;
-  showGap: boolean;
-  showReference: boolean;
   anchor: GapAnchor;
   fmt: (ms: number) => string;
   /** The overlaid case's elapsed time per step, marked on both kinds of distribution. */
@@ -46,9 +42,6 @@ export interface DistributionTraceOptions {
   /** Per step, its activity's color as an `r, g, b` triple: the transition into that step is drawn
    *  in it. Without it, transitions are teal. */
   stepColors?: string[];
-  /** Fewest cases (expected, for the reference) a bin needs to be drawn as part of a
-   *  distribution, in every shape; sparser bins' cases are drawn one by one. 0: no minimum. */
-  minBinCases?: number;
   /** The unit of the distributions' `*units` counts, for the `cases` shape. */
   caseUnitMs?: number;
 }
@@ -65,10 +58,8 @@ interface Series {
   step: number;
   /** Where it is drawn: `step` for the time since case start, `step - 1` for a transition. */
   axis: number;
-  /** The counts per display bin as drawn: those below the minimum emptied. */
+  /** The counts per display bin. */
   raw: number[];
-  /** The counts per display bin before the minimum, for the hovers. */
-  all?: number[];
   /** The same counts in finer bins, for curves. */
   fine: number[];
   /** What is drawn: `raw` for bars and strips; for curves the kernel density estimate at the
@@ -77,8 +68,6 @@ interface Series {
   baseMs: number;
   /** `r, g, b` to draw it in. */
   color: string;
-  /** The values of its sparse bins, drawn one by one; none for the reference. */
-  singles?: number[];
   /** Its cases per unit, for the view without bins; none for the reference. */
   units?: UnitCounts;
   /** The reference's expected cases per unit, for the view without bins. */
@@ -127,22 +116,33 @@ export function isjBandwidth(counts: number[], binMs: number): number | null {
   const N = counts.length;
   const n = counts.reduce((a, b) => a + b, 0);
   if (N < 2 || n < 2) return null;
-  // DCT-II of the relative frequencies; the data range is scaled to [0, 1]. The cosines repeat
-  // with period 4N in k * (2j + 1).
-  const cos = Array.from({ length: 4 * N }, (_, m) => Math.cos((Math.PI * m) / (2 * N)));
-  const nonzero = counts.flatMap((c, j) => (c ? [j] : []));
-  const a2: number[] = [];
-  const iSq: number[] = [];
-  for (let k = 1; k < N; k++) {
-    let sum = 0;
-    for (const j of nonzero) sum += counts[j] * cos[(k * (2 * j + 1)) % (4 * N)];
-    a2.push(((2 * sum) / n) ** 2);
-    iSq.push(k * k);
-  }
+  // DCT-II of the relative frequencies; the data range is scaled to [0, 1]. Per bin j, the
+  // cosines of k * phi follow cos((k + 1) phi) = 2 cos(phi) cos(k phi) - cos((k - 1) phi).
+  const dct = new Array<number>(N).fill(0);
+  counts.forEach((c, j) => {
+    if (!c) return;
+    const cosPhi = Math.cos((Math.PI * (2 * j + 1)) / (2 * N));
+    let [prev, cur] = [1, cosPhi];
+    for (let k = 1; k < N; k++) {
+      dct[k] += c * cur;
+      const next = 2 * cosPhi * cur - prev;
+      prev = cur;
+      cur = next;
+    }
+  });
+  const a2 = dct.slice(1).map((sum) => ((2 * sum) / n) ** 2);
+  const iSq = a2.map((_, k) => (k + 1) ** 2);
   const PI2 = Math.PI * Math.PI;
+  const weights = Array.from({ length: 8 }, (_, s) => iSq.map((i, k) => i ** s * a2[k]));
   const functional = (s: number, t: number) => {
-    let sum = 0;
-    for (let k = 0; k < iSq.length; k++) sum += iSq[k] ** s * a2[k] * Math.exp(-iSq[k] * PI2 * t);
+    // exp(-k^2 pi^2 t) as a running product: (k + 1)^2 = k^2 + 2k + 1.
+    const q = Math.exp(-PI2 * t);
+    let [term, step, sum] = [q, q ** 3, 0];
+    for (const w of weights[s]) {
+      sum += w * term;
+      term *= step;
+      step *= q * q;
+    }
     return 0.5 * Math.PI ** (2 * s) * sum;
   };
   const fixedPoint = (t: number) => {
@@ -169,7 +169,8 @@ export function isjBandwidth(counts: number[], binMs: number): number | null {
   if (!(hiValue > 0)) return null;
   let lo = 0;
   let hi = tol;
-  for (let i = 0; i < 100 && hi - lo > 1e-15; i++) {
+  // The bandwidth is the root's square root: 1e-9 relative is far below a pixel.
+  for (let i = 0; i < 100 && hi - lo > 1e-9 * hi; i++) {
     const mid = (lo + hi) / 2;
     const v = fixedPoint(mid);
     if (!Number.isFinite(v)) return null;
@@ -194,7 +195,7 @@ const bandwidths = new WeakMap<number[], { binMs: number; resolutionMs: number; 
 
 /**
  * Bandwidth of {@link kde}: {@link isjBandwidth}, else Silverman's rule; at least one bin width,
- * below which the estimate would show the binning rather than the data. For times rounded to
+ * below which the estimate would show the binning instead of the data. For times rounded to
  * `resolutionMs` (whole days, say) coarser than the bins, the selection runs on one bin per lattice
  * point and the bandwidth is at least the resolution: otherwise every lattice point looks like a
  * peak of its own and the curve turns into a comb. Without a resolution (0) the values are taken as
@@ -214,14 +215,8 @@ export function kdeBandwidth(counts: number[], binMs: number, resolutionMs = 0):
 /** Least curve bandwidth, in display bins (the bars' width). */
 export const MIN_CURVE_BANDWIDTH_BINS = 0.5;
 
-/**
- * Bandwidth of the plot's curves: {@link kdeBandwidth} on the fine counts, but at least
- * {@link MIN_CURVE_BANDWIDTH_BINS} of a bar, so a curve shows about as much detail as the bars
- * beside it. ISJ estimates the density's true shape, and with many cases it resolves wiggles the
- * bars average away: on Road Traffic Fine's "Create Fine, Send Fine" (20,385 cases, days, bars of
- * 3 days) it picks under a day, and the curve's wiggles (72 local extrema) are sampling noise of
- * ~140 cases a day. Half a bar gives 28, against the bars' 24.
- */
+/** {@link kdeBandwidth}, but at least {@link MIN_CURVE_BANDWIDTH_BINS} of a bar: with many cases
+ *  ISJ resolves sampling noise the bars beside it average away. */
 export function curveBandwidth(fine: number[], fineMs: number, barMs: number, resolutionMs = 0): number {
   return Math.max(MIN_CURVE_BANDWIDTH_BINS * barMs, kdeBandwidth(fine, fineMs, resolutionMs));
 }
@@ -253,9 +248,7 @@ export function kde(
   return out;
 }
 
-/** All of the series' mass in one bin, like a first step where every case is at 0. A series with
- *  none (every bin below the minimum) is not: its strokes share the global scale. Nor is one with
- *  single cases beside its one bin: the distribution keeps them apart (see `distributionTraces`). */
+/** All of the series' mass in one bin, like a first step where every case is at 0. */
 export function isDegenerate(values: number[]): boolean {
   return values.filter((v) => v > 0).length === 1;
 }
@@ -274,40 +267,6 @@ export function globalMax<S extends { raw: number[]; values: number[] }>(
 /** Cases per bin that make a bar or curve its full width, at least: one case in a variant with
  *  few cases is then a tenth of the width, not all of it. */
 export const MIN_WIDTH_SCALE = 10;
-
-/** {@link maskSparse}'s results per counts array and minimum. */
-const masked = new WeakMap<
-  number[],
-  Map<number, { fine: number[]; out: { raw: number[]; fine: number[] } }>
->();
-
-/**
- * The counts of a distribution with every bin below `minCases` emptied: those bins are not drawn
- * as part of it (their cases are drawn one by one instead). `fine` (a whole number of fine bins
- * per bin, or the display counts themselves) loses the same bins, so curves leave them out too.
- * The reference goes by its expected cases. Memoized per counts array and minimum, so a redraw
- * gets the same arrays back and the curves' bandwidths (cached per array) are not searched again.
- */
-export function maskSparse(
-  raw: number[],
-  fine: number[],
-  minCases: number,
-): { raw: number[]; fine: number[] } {
-  if (minCases <= 0) return { raw, fine };
-  const cached = masked.get(raw)?.get(minCases);
-  if (cached?.fine === fine) return cached.out;
-  const kept = raw.map((c) => (c < minCases ? 0 : c));
-  const per = fine.length / raw.length;
-  const out =
-    fine === raw || per === 1
-      ? { raw: kept, fine: kept }
-      : !Number.isInteger(per)
-        ? { raw: kept, fine }
-        : { raw: kept, fine: fine.map((c, k) => (kept[Math.floor(k / per)] > 0 ? c : 0)) };
-  const byMin = masked.get(raw) ?? new Map();
-  masked.set(raw, byMin.set(minCases, { fine, out }));
-  return out;
-}
 
 const rgba = (rgb: string, alpha: number) => `rgba(${rgb}, ${alpha})`;
 const SIDE = { elapsed: -1, reference: -1, gap: 1 } as const;
@@ -336,17 +295,15 @@ export function distributionTraces(o: DistributionTraceOptions): Trace[] {
     if (step === 0 && firstAtZero) return;
     // Hosts without fine histograms get curves over the display bins.
     const at = { step, axis: step, baseMs: 0 };
-    if (o.showElapsed)
-      all.push({
-        kind: "elapsed",
-        ...at,
-        raw: d.elapsed,
-        fine: d.elapsed_fine ?? d.elapsed,
-        color: COLOR_ELAPSED,
-        singles: d.elapsed_singles,
-        units: d.elapsed_units,
-      });
-    if (o.showElapsed && o.showReference && d.gap)
+    all.push({
+      kind: "elapsed",
+      ...at,
+      raw: d.elapsed,
+      fine: d.elapsed_fine ?? d.elapsed,
+      color: COLOR_ELAPSED,
+      units: d.elapsed_units,
+    });
+    if (d.gap)
       all.push({
         kind: "reference",
         ...at,
@@ -355,7 +312,7 @@ export function distributionTraces(o: DistributionTraceOptions): Trace[] {
         color: COLOR_REFERENCE,
         referenceUnits: d.gap.reference_units,
       });
-    if (o.showGap && d.gap) {
+    if (d.gap) {
       const baseMs = o.anchor === "predecessor" ? (o.steps[step - 1]?.median_ms ?? 0) : 0;
       all.push({
         kind: "gap",
@@ -365,35 +322,20 @@ export function distributionTraces(o: DistributionTraceOptions): Trace[] {
         raw: d.gap.histogram,
         fine: d.gap.histogram_fine ?? d.gap.histogram,
         color: gapColor(o, step),
-        singles: d.gap.singles,
         units: d.gap.units,
       });
     }
   });
-  // Bins below the minimum leave every shape alike; their cases are drawn one by one. The host
-  // lists the values of every bin up to the largest minimum, so keep those below the chosen one.
   const res = o.resolutionMs ?? 1;
-  // Every case at its unit: no bins, so no minimum and no single strokes.
   const unit = o.caseUnitMs ?? res;
   const cases = o.shape === "cases";
-  const minCases = cases ? 0 : (o.minBinCases ?? 0);
-  const grid: Grid = { bins, top: o.topMs, step: res > 1 ? res : 0 };
-  const shaped: Series[] = all.map((unmasked) => {
+  const shaped: Series[] = all.map((s) => {
     if (cases) {
       // Counted per unit throughout: a series is degenerate when one unit holds all its cases.
-      const bars = unitBars(unmasked, unit, o.topMs);
+      const bars = unitBars(s, unit, o.topMs);
       const values = bars.map((b) => b.v);
-      return { ...unmasked, singles: undefined, bars, raw: values, values };
+      return { ...s, bars, raw: values, values };
     }
-    const s = {
-      ...unmasked,
-      ...maskSparse(unmasked.raw, unmasked.fine, minCases),
-      all: unmasked.raw,
-      singles: unmasked.singles?.filter((v) => {
-        const b = binOf(v, grid);
-        return b >= 0 && unmasked.raw[b] < minCases;
-      }),
-    };
     return {
       ...s,
       values:
@@ -402,28 +344,18 @@ export function distributionTraces(o: DistributionTraceOptions): Trace[] {
           : s.raw,
     };
   });
-  // The most cases of a stroke per series, so no stroke is cut off at the full width.
-  const strokeMax = new Map(
-    shaped.map((s) => [s, Math.max(0, ...strokesOf(s, res, o.topMs).map(([, n]) => n))]),
-  );
-  // All of a series' cases in the one bin it draws. One the minimum reduced to a single bin, with
-  // its other cases drawn one by one beside it, is a distribution like any other and keeps the
-  // global scale; on its own peak, it would be drawn many times wider than the same bin elsewhere.
-  const degenerate = (s: Series) => isDegenerate(s.raw) && !strokeMax.get(s);
+  const degenerateSeries = new Set(shaped.filter((s) => isDegenerate(s.raw)));
+  const degenerate = (s: Series) => degenerateSeries.has(s);
   // The first step's time since case start, drawn only when events are out of time order, has
   // nearly every case at 0: that bin would make every other step narrow. It is drawn on the shared
   // scale without setting it, so its bin at 0 is cut off at the full width.
   const setsScale = (s: Series) => !degenerate(s) && !(s.kind === "elapsed" && s.step === 0);
-  // At least MIN_WIDTH_SCALE cases make the full width, so few cases stay narrow; and at least the
-  // longest stroke. The minimum per bin does not enter directly, so the slider resizes only when a
-  // stroke would otherwise stick out.
+  // At least MIN_WIDTH_SCALE cases make the full width, so few cases stay narrow.
   const max = Math.max(
     MIN_WIDTH_SCALE,
     globalMax(shaped, (s) => !setsScale(s)),
-    ...shaped.filter(setsScale).map((s) => strokeMax.get(s) ?? 0),
   );
-  // A degenerate series fills the full width at its own peak, in every shape, if that peak is
-  // above the minimum.
+  // A degenerate series fills the full width at its own peak, in every shape.
   const peakOf = new Map(shaped.map((s) => [s, Math.max(MIN_WIDTH_SCALE, ...s.values)]));
   const width = (s: Series, v: number) => (degenerate(s) ? v / (peakOf.get(s) || 1) : Math.min(1, v / max));
   // Visible bins of a series: [start, end] in ms, clipped to the range.
@@ -455,7 +387,6 @@ export function distributionTraces(o: DistributionTraceOptions): Trace[] {
     }
   }
   traces.push(
-    ...singlesTraces(shaped, width, o),
     ...anchorTrace(o),
     // The triangles too: a unit's bar can be small.
     ...(cases ? unitOverlayTrace(shaped, width, unit, o) : []),
@@ -503,6 +434,16 @@ function casesAt(s: Series, ms: number, unit: number): number {
 /** Radix orange-10, the overlaid case's color. */
 const COLOR_OVERLAY = "239, 95, 0";
 
+type Points = { x: (number | null)[]; y: (number | null)[]; text: string[]; symbol: string[] };
+/** One trace of `base` per kind with points, in that kind's legend group. Hiding a kind in the
+ *  legend then also hides its hovers and marks. */
+function perKind(points: Partial<Record<Series["kind"], Points>>, base: (p: Points) => Trace): Trace[] {
+  return Object.entries(points)
+    .filter(([, p]) => p.x.length > 0)
+    .map(([kind, p]) => ({ ...base(p), legendgroup: kind, showlegend: false }));
+}
+const points = (): Points => ({ x: [], y: [], text: [], symbol: [] });
+
 /** The overlaid case in the view without bins: the bar of its unit, in its color, on both kinds
  *  of distribution (left of a step at its time since case start, right of its predecessor at its
  *  transition time). */
@@ -514,17 +455,16 @@ function unitOverlayTrace(
 ): Trace[] {
   const e = o.overlay;
   if (!e) return [];
-  const x: (number | null)[] = [];
-  const y: (number | null)[] = [];
+  const pts = { elapsed: points(), gap: points() };
   const bar = (s: Series | undefined, ms: number) => {
-    if (!s) return;
+    if (!s || s.kind === "reference") return;
     const at = Math.round(Math.max(0, ms) / unit) * unit;
     const start = s.baseMs + Math.max(0, at - unit / 2);
     const end = Math.min(o.topMs, s.baseMs + at + unit / 2);
     if (start >= o.topMs) return;
     const edge = s.axis + SIDE[s.kind] * MAX_WIDTH * width(s, casesAt(s, ms, unit));
-    x.push(s.axis, edge, edge, s.axis, s.axis, null);
-    y.push(o.y(start), o.y(start), o.y(end), o.y(end), o.y(start), null);
+    pts[s.kind].x.push(s.axis, edge, edge, s.axis, s.axis, null);
+    pts[s.kind].y.push(o.y(start), o.y(start), o.y(end), o.y(end), o.y(start), null);
   };
   e.forEach((ms, step) => {
     // Only where a series is drawn: the first step's time since case start usually is not.
@@ -538,20 +478,17 @@ function unitOverlayTrace(
         Math.max(0, ms - e[step - 1]),
       );
   });
-  return [
-    {
-      type: "scatter",
-      mode: "lines",
-      x,
-      y,
-      fill: "toself",
-      // Lightened like the distributions' fills and outlines.
-      fillcolor: rgba(COLOR_OVERLAY, FILL_ALPHA.gap),
-      line: { color: rgba(COLOR_OVERLAY, LINE_ALPHA.gap), width: 1 },
-      hoverinfo: "skip",
-      showlegend: false,
-    },
-  ];
+  return perKind(pts, (p) => ({
+    type: "scatter",
+    mode: "lines",
+    x: p.x,
+    y: p.y,
+    fill: "toself",
+    // Lightened like the distributions' fills and outlines.
+    fillcolor: rgba(COLOR_OVERLAY, FILL_ALPHA.gap),
+    line: { color: rgba(COLOR_OVERLAY, LINE_ALPHA.gap), width: 1 },
+    hoverinfo: "skip",
+  }));
 }
 
 /** Invisible markers at the end of each unit's bar, carrying its time and count. */
@@ -561,12 +498,11 @@ function unitHoverTraces(
   unit: number,
   o: DistributionTraceOptions,
 ): Trace[] {
-  const x: number[] = [];
-  const y: number[] = [];
-  const text: string[] = [];
+  const pts = { elapsed: points(), gap: points() };
   const res = o.resolutionMs ?? 1;
   for (const s of shaped) {
     if (s.kind === "reference" || !s.units) continue;
+    const { x, y, text } = pts[s.kind];
     const label = s.kind === "elapsed" ? "since case start" : `to ${o.activities?.[s.step] ?? "next step"}`;
     // The reference's expected cases beside the actual ones, at the same units.
     const ref = shaped.find(
@@ -588,84 +524,16 @@ function unitHoverTraces(
       );
     });
   }
-  return [
-    {
-      type: "scatter",
-      mode: "markers",
-      x,
-      y,
-      text,
-      marker: { size: 10, opacity: 0 },
-      hovertemplate: "%{text}<extra></extra>",
-      showlegend: false,
-    },
-  ];
-}
-
-/** The strokes of a series' single cases within the range: each time (rounded to the resolution)
- *  with its number of cases. */
-function strokesOf(s: Pick<Series, "singles" | "baseMs">, res: number, topMs: number): [number, number][] {
-  const counts = new Map<number, number>();
-  for (const v of s.singles ?? []) {
-    const at = res > 1 ? Math.round(v / res) * res : v;
-    if (s.baseMs + at <= topMs) counts.set(at, (counts.get(at) ?? 0) + 1);
-  }
-  return [...counts];
-}
-
-/**
- * The cases of sparse bins, one by one: a short stroke beside the axis at each time, as long as
- * the cases at that time would make a bar (times rounded to the resolution count together). One
- * trace per kind and color, and invisible markers at the strokes' ends for their hover.
- */
-function singlesTraces(shaped: Series[], width: WidthOf, o: DistributionTraceOptions): Trace[] {
-  const res = o.resolutionMs ?? 1;
-  const strokes = new Map<
-    string,
-    { kind: Series["kind"]; color: string; x: (number | null)[]; y: (number | null)[] }
-  >();
-  const hx: number[] = [];
-  const hy: number[] = [];
-  const text: string[] = [];
-  for (const s of shaped) {
-    const counts = strokesOf(s, res, o.topMs);
-    if (counts.length === 0) continue;
-    const key = `${s.kind}:${s.color}`;
-    const group = strokes.get(key) ?? { kind: s.kind, color: s.color, x: [], y: [] };
-    strokes.set(key, group);
-    const label = s.kind === "elapsed" ? "since case start" : `to ${o.activities?.[s.step] ?? "next step"}`;
-    for (const [ms, n] of counts) {
-      const y = s.baseMs + ms;
-      const end = s.axis + SIDE[s.kind] * MAX_WIDTH * width(s, n);
-      group.x.push(s.axis, end, null);
-      group.y.push(o.y(y), o.y(y), null);
-      hx.push(end);
-      hy.push(o.y(y));
-      text.push(`${o.fmt(ms)} ${label}: ${n.toLocaleString("en")} ${n === 1 ? "case" : "cases"}`);
-    }
-  }
-  const traces: Trace[] = [...strokes.values()].map((g) => ({
-    type: "scatter",
-    mode: "lines",
-    x: g.x,
-    y: g.y,
-    line: { color: rgba(g.color, 0.95), width: 2 },
-    legendgroup: g.kind,
-    showlegend: false,
-    hoverinfo: "skip",
+  // WebGL, as one marker per populated unit can add up to thousands of SVG nodes.
+  return perKind(pts, (p) => ({
+    type: "scattergl",
+    mode: "markers",
+    x: p.x,
+    y: p.y,
+    text: p.text,
+    marker: { size: 10, opacity: 0 },
+    hovertemplate: "%{text}<extra></extra>",
   }));
-  if (hx.length > 0)
-    traces.push({
-      type: "scatter",
-      mode: "markers",
-      x: hx,
-      y: hy,
-      text,
-      marker: { size: 10, opacity: 0 },
-      hovertemplate: "%{text}<extra></extra>",
-      showlegend: false,
-    });
-  return traces;
 }
 
 /** Per bin: its value, index, the times it spans from the series' base (`lo`, `hi`), and where it
@@ -796,22 +664,26 @@ function stripTraces(
 /** Dotted marks where each transition time starts, when anchored at its step's median, each in
  *  its transition's color. */
 function anchorTrace(o: DistributionTraceOptions): Trace[] {
-  if (!o.showGap || o.anchor !== "predecessor") return [];
-  return o.distributions.flatMap((d, step): Trace[] => {
+  if (o.anchor !== "predecessor") return [];
+  const byColor = new Map<string, { x: (number | null)[]; y: (number | null)[] }>();
+  o.distributions.forEach((d, step) => {
     const base = o.steps[step - 1]?.median_ms;
-    if (!d.gap || base === undefined || base >= o.topMs) return [];
-    return [
-      {
-        type: "scatter",
-        mode: "lines",
-        x: [step - 1, step - 1 + MAX_WIDTH],
-        y: [o.y(base), o.y(base)],
-        line: { color: rgba(gapColor(o, step), 0.9), width: 1, dash: "dot" },
-        hoverinfo: "skip",
-        showlegend: false,
-      },
-    ];
+    if (!d.gap || base === undefined || base >= o.topMs) return;
+    const color = gapColor(o, step);
+    const line = byColor.get(color) ?? { x: [], y: [] };
+    line.x.push(step - 1, step - 1 + MAX_WIDTH, null);
+    line.y.push(o.y(base), o.y(base), null);
+    byColor.set(color, line);
   });
+  return [...byColor].map(([color, line]) => ({
+    type: "scatter",
+    mode: "lines",
+    ...line,
+    line: { color: rgba(color, 0.9), width: 1, dash: "dot" },
+    hoverinfo: "skip",
+    legendgroup: "gap",
+    showlegend: false,
+  }));
 }
 
 /** Below this many cases the comparison with the independent reference is flagged as unsteady. */
@@ -838,8 +710,6 @@ export function independenceLines(c: {
   numCases: number;
   /** The predecessor's activity. */
   predecessor: string;
-  /** The reference is drawn (dashed). */
-  dashed: boolean;
   fmt: (ms: number) => string;
 }): string[] {
   const lines: string[] = [];
@@ -863,11 +733,11 @@ export function independenceLines(c: {
     const meaning =
       strength === "none"
         ? `how late a case reaches ${c.predecessor} does not tell how long it takes to get here`
-        : `the later a case reaches ${c.predecessor}, the ${r > 0 ? "longer" : "faster"} it takes to get here`;
+        : `the later a case reaches ${c.predecessor}, the ${r > 0 ? "longer" : "shorter"} it takes to get here`;
     lines.push(`${INDENT}rank correlation ${r.toFixed(2)}, ${strength}:`, `${INDENT}${INDENT}${meaning}`);
   }
   if (lines.length === 0) return [];
-  const header = `vs. independent${c.dashed ? " (dashed)" : ""}${c.numCases < FEW_CASES ? ", few cases" : ""}:`;
+  const header = `vs. independent reference${c.numCases < FEW_CASES ? ", few cases" : ""}:`;
   return [header, ...lines];
 }
 
@@ -912,7 +782,7 @@ export function chevronAxis(
   }));
   const annotations = activities.map((a, i) => {
     const full = `${i + 1}. ${a}`;
-    const text = chars >= full.length ? full : chars >= 4 ? `${full.slice(0, chars - 1)}…` : `${i + 1}`;
+    const text = chars >= full.length ? full : chars >= 4 ? `${full.slice(0, chars - 3)}...` : `${i + 1}`;
     return {
       x: i,
       xref: "x",
@@ -937,57 +807,47 @@ const OVERLAY_OFFSET = 0.035;
 function overlayTrace(o: DistributionTraceOptions): Trace[] {
   const e = o.overlay;
   if (!e) return [];
-  const x: number[] = [];
-  const y: number[] = [];
-  const symbol: string[] = [];
+  const pts = { elapsed: points(), gap: points() };
   const firstAtZero = firstStepAtZero(o.steps);
   e.forEach((ms, step) => {
-    if (o.showElapsed && ms <= o.topMs && (step > 0 || !firstAtZero)) {
-      x.push(step - OVERLAY_OFFSET);
-      y.push(o.y(ms));
-      symbol.push("triangle-right");
+    if (ms <= o.topMs && (step > 0 || !firstAtZero)) {
+      pts.elapsed.x.push(step - OVERLAY_OFFSET);
+      pts.elapsed.y.push(o.y(ms));
+      pts.elapsed.symbol.push("triangle-right");
     }
-    if (o.showGap && step > 0) {
+    if (step > 0) {
       const base = o.anchor === "predecessor" ? (o.steps[step - 1]?.median_ms ?? 0) : 0;
       const at = base + Math.max(0, ms - e[step - 1]);
       if (at <= o.topMs) {
-        x.push(step - 1 + OVERLAY_OFFSET);
-        y.push(o.y(at));
-        symbol.push("triangle-left");
+        pts.gap.x.push(step - 1 + OVERLAY_OFFSET);
+        pts.gap.y.push(o.y(at));
+        pts.gap.symbol.push("triangle-left");
       }
     }
   });
-  return [
-    {
-      type: "scatter",
-      mode: "markers",
-      x,
-      y,
-      marker: { symbol, size: 11, color: "#EF5F00", line: { color: "white", width: 1 } },
-      hoverinfo: "skip",
-      showlegend: false,
-    },
-  ];
+  return perKind(pts, (p) => ({
+    type: "scatter",
+    mode: "markers",
+    x: p.x,
+    y: p.y,
+    marker: { symbol: p.symbol, size: 11, color: "#EF5F00", line: { color: "white", width: 1 } },
+    hoverinfo: "skip",
+  }));
 }
 
 /** Invisible markers in the middle of each non-empty bin, carrying its range and count. The time
  *  since case start and its reference share one marker per bin. */
 function binHoverTraces(shaped: Series[], binsOf: BinsOf, o: DistributionTraceOptions): Trace[] {
-  const x: number[] = [];
-  const y: number[] = [];
-  const text: string[] = [];
+  const pts = { elapsed: points(), gap: points() };
   const cases = (n: number) => `${n.toLocaleString("en")} ${n === 1 ? "case" : "cases"}`;
-  const offsetOf = { gap: 0.5 * MAX_WIDTH, elapsed: -0.5 * MAX_WIDTH, reference: 0 };
+  const offsetOf = { gap: 0.5 * MAX_WIDTH, elapsed: -0.5 * MAX_WIDTH };
   for (const s of shaped) {
     if (s.kind === "reference") continue;
-    // Sparse bins are emptied in `s.raw`: their cases have their own hovers.
-    const min = o.minBinCases ?? 0;
+    const { x, y, text } = pts[s.kind];
     const reference = o.distributions[s.step].gap?.reference;
     for (const bin of binsOf(s)) {
       const count = s.raw[bin.b] ?? 0;
-      const ref = reference?.[bin.b];
-      const expected =
-        s.kind === "elapsed" && o.showReference && ref !== undefined && ref >= min ? ref : undefined;
+      const expected = s.kind === "elapsed" ? reference?.[bin.b] : undefined;
       if (count === 0 && !expected) continue;
       // Rounded times: the multiples of the resolution from `lo` up to below the bin's end.
       const lo = bin.lo;
@@ -995,27 +855,21 @@ function binHoverTraces(shaped: Series[], binsOf: BinsOf, o: DistributionTraceOp
       const hi = res > 1 ? bin.hi - res : bin.hi;
       const range = hi > lo ? `${o.fmt(lo)} - ${o.fmt(hi)}` : o.fmt(lo);
       const label = s.kind === "elapsed" ? "since case start" : `to ${o.activities?.[s.step] ?? "next step"}`;
-      // A bin below the minimum is empty as drawn; its cases are the strokes beside the axis.
-      const inBin = s.all?.[bin.b] ?? count;
-      const what = count === 0 && inBin > 0 ? `${cases(inBin)}, drawn one by one` : cases(count);
       x.push(s.axis + offsetOf[s.kind]);
       y.push(o.y((bin.start + bin.end) / 2));
       text.push(
-        `${range} ${label}: ${what}` +
+        `${range} ${label}: ${cases(count)}` +
           (expected !== undefined ? `<br>independent: ${expected.toFixed(1)} expected` : ""),
       );
     }
   }
-  return [
-    {
-      type: "scatter",
-      mode: "markers",
-      x,
-      y,
-      text,
-      marker: { size: 14, opacity: 0 },
-      hovertemplate: "%{text}<extra></extra>",
-      showlegend: false,
-    },
-  ];
+  return perKind(pts, (p) => ({
+    type: "scatter",
+    mode: "markers",
+    x: p.x,
+    y: p.y,
+    text: p.text,
+    marker: { size: 14, opacity: 0 },
+    hovertemplate: "%{text}<extra></extra>",
+  }));
 }

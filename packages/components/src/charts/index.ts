@@ -17,6 +17,8 @@ export {
   matchVariant,
   type StepDistribution,
   type StepTimeStats,
+  type UnitCounts,
+  type UnitExpected,
   type VariantPageRequest,
   type VariantProfileRequest,
   type VariantSort,

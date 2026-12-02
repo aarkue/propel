@@ -36,9 +36,6 @@ pub struct StepDistribution {
     pub elapsed_above: u32,
     /// `elapsed` in `histogram_fine_bins` bins, for the kernel density curve.
     pub elapsed_fine: Vec<u32>,
-    /// The values in bins of `elapsed` with fewer than `singles_below` cases, ascending: those in
-    /// bins below the chosen minimum are drawn one by one instead of as part of a distribution.
-    pub elapsed_singles: Vec<f64>,
     /// Cases per unit of `case_unit_ms` of the time since case start, for the view without bins.
     pub elapsed_units: UnitCounts,
     /// Time since the predecessor. None at the first step.
@@ -54,8 +51,6 @@ pub struct GapDistribution {
     pub above: u32,
     /// `histogram` in `histogram_fine_bins` bins.
     pub histogram_fine: Vec<u32>,
-    /// The durations in bins of `histogram` with fewer than `singles_below` cases, ascending.
-    pub singles: Vec<f64>,
     /// Cases per unit of `case_unit_ms` of the time since the predecessor.
     pub units: UnitCounts,
     pub p25_ms: f64,
@@ -64,10 +59,12 @@ pub struct GapDistribution {
     /// Expected cases per bin of the time since case start if this step's duration were
     /// independent of the time until the predecessor: the predecessor's elapsed-time distribution
     /// convolved with the duration distribution.
+    #[serde(serialize_with = "round_cases")]
     pub reference: Vec<f64>,
     /// Expected cases of `reference` above `histogram_top_ms`.
     pub reference_above: f64,
     /// `reference` in `histogram_fine_bins` bins.
+    #[serde(serialize_with = "round_cases")]
     pub reference_fine: Vec<f64>,
     /// The reference per unit of `case_unit_ms`, convolved from the unit counts of the
     /// predecessor's elapsed time and of `units`, for the view without bins.
@@ -199,27 +196,6 @@ fn bin_counts(values: impl IntoIterator<Item = f64>, grid: &Grid) -> (Vec<u32>, 
     (binned.counts, above)
 }
 
-/// Default of the fewest cases a bin needs to be drawn as part of a distribution: every bin, so no
-/// case is drawn on its own. The viewer can choose a higher minimum, up to [`SINGLES_BELOW`]; the
-/// cases of a bin with fewer are then drawn one by one. The same holds for the reference's expected
-/// cases (it has no single cases to draw).
-const MIN_BIN_CASES: u32 = 1;
-/// The single values are listed for bins with fewer cases than this, the largest minimum a viewer
-/// can choose without asking again.
-const SINGLES_BELOW: u32 = 20;
-
-/// The values (from 0) in bins with fewer than [`SINGLES_BELOW`] of them, ascending. Values above
-/// the top are left out.
-fn singles(values: impl IntoIterator<Item = f64> + Clone, counts: &[u32], grid: &Grid) -> Vec<f64> {
-    let mut out: Vec<f64> = values
-        .into_iter()
-        .filter(|&v| grid.bin(v).is_some_and(|b| counts[b] < SINGLES_BELOW))
-        .map(|v| v.max(0.0))
-        .collect();
-    out.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-    out
-}
-
 /// Cases per time unit, for drawing every case without bins: each value is snapped to the nearest
 /// multiple of the unit. Only the multiples holding cases, ascending.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
@@ -236,7 +212,13 @@ pub struct UnitExpected {
     /// The multiples of the unit, in ms, at most `histogram_top_ms`.
     pub at_ms: Vec<f64>,
     /// Expected cases at each of `at_ms`.
+    #[serde(serialize_with = "round_cases")]
     pub expected: Vec<f64>,
+}
+
+/// Expected cases, rounded to a thousandth. At full precision, they make up most of the payload.
+fn round_cases<S: serde::Serializer>(values: &[f64], s: S) -> Result<S::Ok, S::Error> {
+    s.collect_seq(values.iter().map(|v| (v * 1000.0).round() / 1000.0))
 }
 
 /// The distribution of `a + b` for independent `a` and `b` (`n` cases each, counted per unit) in
@@ -328,16 +310,17 @@ fn case_unit_ms(top: f64, resolution_ms: f64) -> f64 {
 
 /// [`UnitCounts`] of `values` over `[0, top]`.
 fn unit_counts(values: impl IntoIterator<Item = f64>, unit: f64, top: f64) -> UnitCounts {
-    let mut by_unit = std::collections::BTreeMap::<u64, u32>::new();
+    let mut by_unit = vec![0u32; (top / unit).floor() as usize + 2];
     for v in values {
         let k = (v.max(0.0) / unit).round();
         if k * unit <= top {
-            *by_unit.entry(k as u64).or_default() += 1;
+            by_unit[k as usize] += 1;
         }
     }
+    let at: Vec<usize> = (0..by_unit.len()).filter(|&k| by_unit[k] > 0).collect();
     UnitCounts {
-        at_ms: by_unit.keys().map(|&k| k as f64 * unit).collect(),
-        counts: by_unit.into_values().collect(),
+        at_ms: at.iter().map(|&k| k as f64 * unit).collect(),
+        counts: at.iter().map(|&k| by_unit[k]).collect(),
     }
 }
 
@@ -397,7 +380,8 @@ fn convolve(a: &Binned, b: &Binned, n: f64, grid: &Grid) -> Vec<f64> {
 }
 
 /// The `q`-quantile of `a + b` over all pairs of `a` and `b` (both sorted ascending, non-empty):
-/// the exact distribution of the sum for independent draws, found by bisection to 1e-4 of the range.
+/// the exact distribution of the sum for independent draws, found by bisection. The tolerance is
+/// relative to the quantile, as one far outlier would make a tolerance relative to the range coarse.
 fn sum_quantile(a: &[f64], b: &[f64], q: f64) -> f64 {
     let target = q * a.len() as f64 * b.len() as f64;
     // Pairs with a sum at most `t`. `t - a` falls as `a` rises, so `j` only moves down.
@@ -413,8 +397,7 @@ fn sum_quantile(a: &[f64], b: &[f64], q: f64) -> f64 {
         total as f64
     };
     let (mut lo, mut hi) = (a[0] + b[0], a[a.len() - 1] + b[b.len() - 1]);
-    let tolerance = (hi - lo) * 1e-4;
-    while hi - lo > tolerance && hi - lo > 0.0 {
+    while hi - lo > 1e-6 * hi.abs().max(1.0) {
         let mid = (lo + hi) / 2.0;
         if count_le(mid) >= target {
             hi = mid;
@@ -475,16 +458,15 @@ fn step_distribution(
     let fine_grid = grid.fine();
     let (elapsed, elapsed_above) = bin_counts(curves.iter().map(|e| e[s]), grid);
     let (elapsed_fine, _) = bin_counts(curves.iter().map(|e| e[s]), &fine_grid);
-    let elapsed_singles = singles(curves.iter().map(|e| e[s]), &elapsed, grid);
     let elapsed_units = unit_counts(curves.iter().map(|e| e[s]), unit, grid.top);
     let gap = (s > 0).then(|| {
         let n = curves.len() as f64;
         let before: Vec<f64> = curves.iter().map(|e| e[s - 1]).collect();
         let durations: Vec<f64> = curves.iter().map(|e| (e[s] - e[s - 1]).max(0.0)).collect();
         let (histogram, above) = bin_counts(durations.iter().copied(), grid);
-        let gap_singles = singles(durations.iter().copied(), &histogram, grid);
         let duration_units = unit_counts(durations.iter().copied(), unit, grid.top);
-        let summary = summarize(&mut durations.clone()).expect("non-empty step times");
+        let mut sorted_durations = durations.clone();
+        let summary = summarize(&mut sorted_durations).expect("non-empty step times");
         let (fine_before, _) = bin_means(before.iter().copied(), &fine_grid);
         let (fine_durations, _) = bin_means(durations.iter().copied(), &fine_grid);
         let fine = convolve(&fine_before, &fine_durations, n, &fine_grid);
@@ -493,8 +475,6 @@ fn step_distribution(
         let cmp = |x: &f64, y: &f64| x.partial_cmp(y).unwrap_or(Ordering::Equal);
         let mut sorted_before = before.clone();
         sorted_before.sort_unstable_by(cmp);
-        let mut sorted_durations = durations.clone();
-        sorted_durations.sort_unstable_by(cmp);
         let reference_iqr = sum_quantile(&sorted_before, &sorted_durations, 0.75)
             - sum_quantile(&sorted_before, &sorted_durations, 0.25);
         let iqr_ratio =
@@ -503,7 +483,6 @@ fn step_distribution(
             histogram,
             above,
             histogram_fine: fine_durations.counts,
-            singles: gap_singles,
             reference_units: convolve_units(
                 &unit_counts(before.iter().copied(), unit, grid.top),
                 &duration_units,
@@ -527,7 +506,6 @@ fn step_distribution(
         elapsed,
         elapsed_above,
         elapsed_fine,
-        elapsed_singles,
         elapsed_units,
         gap,
     }
@@ -599,12 +577,6 @@ pub struct VariantTimeProfile {
     /// The unit the variant's times are rounded to (a day, an hour, ...; 1 ms when not rounded).
     /// The kernel density curves are at least this wide.
     pub time_resolution_ms: f64,
-    /// Default of the fewest cases (for the reference: expected cases) a bin needs to be drawn as
-    /// part of a distribution; the cases of sparser bins are drawn one by one.
-    pub min_bin_cases: u32,
-    /// The `*singles` lists hold the values of bins with fewer cases than this: the largest
-    /// minimum a viewer can choose.
-    pub singles_below: u32,
     /// The unit of the `*units` counts: the time resolution, coarser where `[0, histogram_top_ms]`
     /// would hold more than about a thousand of them.
     pub case_unit_ms: f64,
@@ -1238,8 +1210,6 @@ pub fn get_variant_time_profile(
         histogram_bins: d.histogram_bins,
         histogram_fine_bins: d.histogram_bins * FINE,
         time_resolution_ms: d.time_resolution_ms,
-        min_bin_cases: MIN_BIN_CASES,
-        singles_below: SINGLES_BELOW,
         case_unit_ms: case_unit_ms(d.histogram_top_ms, d.time_resolution_ms),
         distributions: if with_distributions {
             d.distributions.clone()
@@ -1671,6 +1641,13 @@ mod tests {
     }
 
     #[test]
+    fn sum_quantile_is_exact_beside_an_outlier() {
+        let mut a: Vec<f64> = (0..100).map(f64::from).collect();
+        a.push(1e9);
+        assert!((sum_quantile(&a, &[0.0], 0.25) - 25.0).abs() < 1e-3);
+    }
+
+    #[test]
     fn spearman_uses_ranks_with_ties() {
         let x = [1.0, 2.0, 3.0, 4.0];
         assert_eq!(spearman(&x, &[10.0, 20.0, 400.0, 401.0]), Some(1.0));
@@ -1748,7 +1725,7 @@ mod tests {
             max_ms: ms,
             mean_ms: 0.0,
         };
-        // Rice gives 1000 cases 20 bins over 50 · 1.08 = 54 days, 2.7 days each: rounded to 3.
+        // Rice gives 1000 cases 20 bins over 50 * 1.08 = 54 days, 2.7 days each: rounded to 3.
         let steps = [step(50.0 * DAY)];
         let grid = histogram_grid(&steps, 1000, DAY);
         assert_eq!(grid.top / grid.bins as f64, 3.0 * DAY);
@@ -1768,27 +1745,6 @@ mod tests {
         // At most 60 bins.
         let many = histogram_grid(&[step(200.0 * DAY)], 1_000_000, DAY);
         assert!(many.bins <= 60, "{}", many.bins);
-    }
-
-    #[test]
-    fn singles_are_the_values_of_sparse_bins() {
-        const DAY: f64 = 86_400_000.0;
-        let grid = Grid {
-            bins: 2,
-            top: 100.0 * DAY,
-            step: DAY,
-        };
-        // As many cases in the first bin as SINGLES_BELOW, two in the second, one above the top.
-        let values: Vec<f64> = (0..SINGLES_BELOW)
-            .map(|d| d as f64 % 40.0)
-            .chain([70.0, 55.0, 500.0])
-            .map(|d| d * DAY)
-            .collect();
-        let (counts, _) = bin_counts(values.iter().copied(), &grid);
-        assert_eq!(
-            singles(values.iter().copied(), &counts, &grid),
-            vec![55.0 * DAY, 70.0 * DAY]
-        );
     }
 
     #[test]
@@ -1831,7 +1787,7 @@ mod tests {
         let r = convolve_units(&a, &b, 4.0, DAY, 50.0 * DAY);
         // Sums 1, 3 (from 1 + 2 and 3 + 0), 5, 50; 52 lies above the top.
         assert_eq!(r.at_ms, vec![DAY, 3.0 * DAY, 5.0 * DAY, 50.0 * DAY]);
-        // Two cases each at 1 and 3 days; one at 0, two at 2, one at 49 days; per pair ca·cb/n.
+        // Two cases each at 1 and 3 days; one at 0, two at 2, one at 49 days; per pair ca*cb/n.
         assert_eq!(r.expected, vec![0.5, 1.5, 1.0, 0.5]);
         // A predecessor with every case at 0: the reference is the actual distribution.
         let zero = unit_counts([0.0; 4], DAY, 50.0 * DAY);

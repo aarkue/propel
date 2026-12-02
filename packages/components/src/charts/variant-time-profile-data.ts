@@ -21,9 +21,6 @@ export interface StepDistribution {
   elapsed_above: number;
   /** `elapsed` in `histogram_fine_bins` bins, for the kernel density curve. */
   elapsed_fine?: number[];
-  /** The values in bins of `elapsed` with fewer than `singles_below` cases, ascending: those in
-   *  bins below the chosen minimum are drawn one by one. */
-  elapsed_singles?: number[];
   /** Cases per unit of `case_unit_ms` of the time since case start, for the view without bins. */
   elapsed_units?: UnitCounts;
   /** Time since the predecessor. Null at the first step. */
@@ -55,8 +52,6 @@ export interface GapDistribution {
   above: number;
   /** `histogram` in `histogram_fine_bins` bins. */
   histogram_fine?: number[];
-  /** The durations in bins of `histogram` with fewer than `singles_below` cases, ascending. */
-  singles?: number[];
   /** Cases per unit of `case_unit_ms` of the time since the predecessor. */
   units?: UnitCounts;
   p25_ms: number;
@@ -131,12 +126,6 @@ export interface VariantTimeProfile {
   /** The unit the variant's times are rounded to (a day, an hour, ...; 1 ms when not rounded).
    *  The kernel density curves are at least this wide. */
   time_resolution_ms?: number;
-  /** Default of the fewest cases (for the reference: expected cases) a bin needs to be drawn as
-   *  part of a distribution; the cases of sparser bins are drawn one by one. */
-  min_bin_cases?: number;
-  /** The `*singles` lists hold the values of bins with fewer cases than this: the largest minimum
-   *  a viewer can choose. */
-  singles_below?: number;
   /** The unit of the `*units` counts: the time resolution, coarser where `[0, histogram_top_ms]`
    *  would hold more than about a thousand of them. Absent from hosts without them. */
   case_unit_ms?: number;

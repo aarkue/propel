@@ -17,8 +17,6 @@ import {
   histogramTopMs,
   ranks,
   spearman,
-  SINGLES_BELOW,
-  singles,
   stepDistributions,
   sumQuantile,
   timeResolutionMs,
@@ -32,15 +30,12 @@ import {
   distributionTraces,
   globalMax,
   MAX_WIDTH,
-  MIN_WIDTH_SCALE,
   isDegenerate,
   isjBandwidth,
   kde,
   kdeBandwidth,
   regroup,
   silvermanBandwidth,
-  maskSparse,
-  type DistributionShape,
 } from "./variant-time-profile-traces";
 
 // Same cases as the engine's tests in variant_timing.rs.
@@ -76,7 +71,7 @@ describe("step distributions", () => {
       max_ms: ms,
       mean_ms: 0,
     });
-    // Rice gives 1000 cases 20 bins over 50 · 1.08 = 54 days, 2.7 days each: rounded to 3.
+    // Rice gives 1000 cases 20 bins over 50 * 1.08 = 54 days, 2.7 days each: rounded to 3.
     const steps = [step(50 * DAY)];
     const grid = histogramGrid(steps, 1000, DAY);
     expect(grid.top / grid.bins).toBe(3 * DAY);
@@ -117,6 +112,8 @@ describe("step distributions", () => {
   it("finds exact quantiles of the sum over all pairs", () => {
     expect(sumQuantile([0, 10], [0, 1], 0.5)).toBeCloseTo(1, 2);
     expect(sumQuantile([0, 10], [0, 1], 0.75)).toBeCloseTo(10, 2);
+    const a = [...Array.from({ length: 100 }, (_, i) => i), 1e9];
+    expect(sumQuantile(a, [0], 0.25)).toBeCloseTo(25, 2);
   });
 
   it("ranks ties at their average and correlates ranks", () => {
@@ -182,7 +179,7 @@ describe("step distributions", () => {
 });
 
 describe("distribution traces", () => {
-  const tracesOf = (showReference: boolean, stepColors?: string[]) => {
+  const tracesOf = (stepColors?: string[]) => {
     const MIN = 60_000;
     const curves = Array.from({ length: 50 }, (_, k) => [0, (5 + (k % 7)) * MIN, (20 + (k % 11)) * MIN]);
     const steps = [0, 1, 2].map((s): StepTimeStats => {
@@ -206,9 +203,6 @@ describe("distribution traces", () => {
       topMs: d.histogram_top_ms,
       y: (ms) => ms,
       shape: "bars",
-      showElapsed: true,
-      showGap: true,
-      showReference,
       anchor: "zero",
       fmt: String,
       stepColors,
@@ -216,7 +210,7 @@ describe("distribution traces", () => {
   };
 
   it("draws each transition in its target activity's color and the elapsed time lightened", () => {
-    const traces = tracesOf(false, ["1, 1, 1", "200, 0, 0", "0, 0, 200"]) as {
+    const traces = tracesOf(["1, 1, 1", "200, 0, 0", "0, 0, 200"]) as {
       name?: string;
       fillcolor?: string;
       showlegend?: boolean;
@@ -249,14 +243,14 @@ describe("distribution traces", () => {
     expect(shapes[0].path.startsWith("M -94,")).toBe(true);
     expect(annotations[0].text).toBe("1. Create Fine");
     // Too long for 188 px: truncated.
-    expect(annotations[1].text.endsWith("…")).toBe(true);
+    expect(annotations[1].text.endsWith("...")).toBe(true);
     expect(annotations[1].text.length).toBeLessThan("2. Send Fine for the second time".length);
     // Very narrow: just the number.
     expect(chevronAxis(["Create Fine"], [chips[0]], 30).annotations).toMatchObject([{ text: "1" }]);
   });
 
   it("draws the time since case start left of a step and the transition right of its predecessor", () => {
-    const traces = tracesOf(false);
+    const traces = tracesOf();
     const xs = (name: string) =>
       ((traces.find((t) => t.name === name) as { x: (number | null)[] }).x ?? []).filter((x) => x !== null);
     // Left of axes 1 and 2, nothing at the first step.
@@ -273,87 +267,6 @@ describe("distribution traces", () => {
     const first = [100, 0, 0];
     const later = [2, 6, 1];
     expect(globalMax([first, later].map((raw) => ({ raw, values: raw })))).toBe(6);
-  });
-
-  it("empties bins below the minimum in raw and fine counts alike", () => {
-    expect(maskSparse([0, 3, 7], [0, 0, 1, 2, 3, 4], 5)).toEqual({
-      raw: [0, 0, 7],
-      fine: [0, 0, 0, 0, 3, 4],
-    });
-    // Hosts without fine counts pass the display counts.
-    const raw = [2, 9];
-    expect(maskSparse(raw, raw, 5)).toEqual({ raw: [0, 9], fine: [0, 9] });
-    expect(maskSparse(raw, raw, 0).raw).toBe(raw);
-    // The values of bins with fewer than SINGLES_BELOW cases, ascending, above the top left out.
-    const grid: Grid = { bins: 2, top: 100, step: 0 };
-    const values = [...Array.from({ length: SINGLES_BELOW }, (_, d) => d % 40), 70, 55, 500];
-    expect(singles(values, binCounts(values, grid)[0], grid)).toEqual([55, 70]);
-  });
-
-  it("draws the cases of a variant with one case one by one, in every shape", () => {
-    const DAY = 86_400_000;
-    const curves = [[0, 12 * DAY, 500 * DAY]];
-    const steps = [0, 1, 2].map(
-      (s): StepTimeStats => ({
-        min_ms: curves[0][s],
-        p10_ms: curves[0][s],
-        p25_ms: curves[0][s],
-        median_ms: curves[0][s],
-        p75_ms: curves[0][s],
-        p90_ms: curves[0][s],
-        max_ms: curves[0][s],
-        mean_ms: curves[0][s],
-      }),
-    );
-    const d = stepDistributions(curves, steps);
-    expect(d.distributions[1].elapsed_singles).toEqual([12 * DAY]);
-    type Drawn = {
-      name?: string;
-      legendgroup?: string;
-      line?: { width?: number };
-      x: (number | null)[];
-      y: unknown[];
-      z?: unknown[][];
-    }[];
-    const draw = (shape: DistributionShape, minBinCases: number) =>
-      distributionTraces({
-        steps,
-        distributions: d.distributions,
-        topMs: d.histogram_top_ms,
-        y: (ms) => ms,
-        shape,
-        showElapsed: true,
-        showGap: false,
-        showReference: false,
-        anchor: "zero",
-        fmt: String,
-        resolutionMs: d.time_resolution_ms,
-        minBinCases,
-      }) as Drawn;
-    // A minimum of 1 keeps every bin: no strokes, the case is part of the bars.
-    const kept = draw("bars", 1);
-    expect(kept.some((t) => t.legendgroup === "elapsed" && t.line?.width === 2)).toBe(false);
-    expect(
-      kept
-        .find((t) => t.name === "Since case start" && t.line)
-        ?.x.some((x) => x !== null && !Number.isInteger(x)),
-    ).toBe(true);
-    // The minimum per bin does not change the scale.
-    const high = draw("bars", 20).find((t) => t.legendgroup === "elapsed" && t.line?.width === 2);
-    expect(high?.x[1]).toBeCloseTo(1 - MAX_WIDTH / MIN_WIDTH_SCALE, 9);
-    // The default is that minimum of 1. Moved to 5, the case is drawn one by one at each step.
-    expect(d.min_bin_cases).toBe(1);
-    for (const shape of ["bars", "curve", "strip"] as const) {
-      const traces = draw(shape, 5);
-      // No distribution: outlines stay on the axis, strip cells are empty.
-      const outline = traces.find((t) => t.name === "Since case start" && t.line);
-      if (shape !== "strip") expect(outline?.x.every((x) => x === null || Number.isInteger(x))).toBe(true);
-      for (const t of traces.filter((t) => t.z)) expect(t.z?.flat().every((v) => v === null)).toBe(true);
-      // One stroke per case, a tenth of the full width, at its day.
-      const strokes = traces.find((t) => t.legendgroup === "elapsed" && t.line?.width === 2);
-      expect(strokes?.y).toEqual([12 * DAY, 12 * DAY, null, 500 * DAY, 500 * DAY, null]);
-      expect(strokes?.x[1]).toBeCloseTo(1 - MAX_WIDTH / MIN_WIDTH_SCALE, 9);
-    }
   });
 
   it("picks the resolution as the unit, a coarser one past a thousand units", () => {
@@ -397,13 +310,9 @@ describe("distribution traces", () => {
       topMs: d.histogram_top_ms,
       y: (ms) => ms,
       shape: "cases",
-      showElapsed: true,
-      showGap: false,
-      showReference: false,
       anchor: "zero",
       fmt: String,
       resolutionMs: d.time_resolution_ms,
-      minBinCases: d.min_bin_cases,
       caseUnitMs: d.case_unit_ms,
     }) as { name?: string; line?: { width?: number }; x: (number | null)[]; y: (number | null)[] }[];
     // No single strokes: every case is in the outline.
@@ -429,11 +338,10 @@ describe("distribution traces", () => {
       p75: 20,
       numCases: 100,
       predecessor: "2. Create Fine",
-      dashed: true,
       fmt: (ms: number) => `${ms} d`,
     };
     expect(independenceLines({ ...base, iqrRatio: 1.5, spearman: 0.42 })).toEqual([
-      "vs. independent (dashed):",
+      "vs. independent reference:",
       "&nbsp;&nbsp;spread 12 d instead of 8 d (150%): wider: late cases fall further behind",
       "&nbsp;&nbsp;rank correlation 0.42, moderate:",
       "&nbsp;&nbsp;&nbsp;&nbsp;the later a case reaches 2. Create Fine, the longer it takes to get here",
@@ -441,13 +349,12 @@ describe("distribution traces", () => {
     const [header, spread, , meaning] = independenceLines({
       ...base,
       numCases: 12,
-      dashed: false,
       iqrRatio: 0.5,
       spearman: -0.6,
     });
-    expect(header).toBe("vs. independent, few cases:");
+    expect(header).toBe("vs. independent reference, few cases:");
     expect(spread).toContain("instead of 24 d (50%): narrower: late cases catch up");
-    expect(meaning).toContain("the faster it takes");
+    expect(meaning).toContain("the shorter it takes");
     expect(independenceLines({ ...base, iqrRatio: 1.05, spearman: 0.05 })[1]).toContain(
       "about as if independent",
     );
@@ -499,82 +406,34 @@ describe("distribution traces", () => {
       topMs: d.histogram_top_ms,
       y: (ms) => ms,
       shape: "cases",
-      showElapsed: true,
-      showGap: true,
-      showReference: true,
       anchor: "zero",
       fmt: String,
       resolutionMs: d.time_resolution_ms,
       caseUnitMs: d.case_unit_ms,
       overlay: curves[19],
-    }) as { name?: string; mode?: string; fillcolor?: string; x: (number | null)[]; y: (number | null)[] }[];
-    // The triangles stay beside the bars.
-    expect(traces.some((t) => t.mode === "markers" && t.x.length === 4)).toBe(true);
+    }) as {
+      name?: string;
+      mode?: string;
+      hoverinfo?: string;
+      fillcolor?: string;
+      x: (number | null)[];
+      y: (number | null)[];
+    }[];
+    // The triangles stay beside the bars, one trace per side.
+    const triangles = traces.filter((t) => t.mode === "markers" && t.hoverinfo === "skip");
+    expect(triangles.map((t) => t.x.length)).toEqual([2, 2]);
     // The reference outline starts at step 1, whose predecessor is at 0: its first bar is the
     // actual 12 d, one day tall.
     const reference = traces.find((t) => t.name === "Independent reference");
     expect(reference?.y.slice(3, 5)).toEqual([11.5 * DAY, 12.5 * DAY]);
     // The overlaid case: the bars of its units, 30 d at step 1, 40 d at step 2, 10 d into step 2.
-    const overlay = traces.find((t) => t.fillcolor === "rgba(239, 95, 0, 0.3)");
-    const ys = overlay?.y.filter((v) => v !== null);
-    expect(ys).toContain(29.5 * DAY);
-    expect(ys).toContain(39.5 * DAY);
-    expect(ys).toContain(9.5 * DAY);
-    // Six points per bar: step 1 left of its axis, the transition into step 2 right of step 1's.
-    expect(overlay?.x[1]).toBeLessThan(1);
-    expect(overlay?.x[19]).toBeGreaterThan(1);
-  });
-
-  it("counts strokes into the width scale, so none is cut off", () => {
-    const DAY = 86_400_000;
-    // 19 cases, every bin below a minimum of 20: strokes of 14 and 5 cases, and of 19 at the end.
-    const curves = [
-      ...Array.from({ length: 14 }, () => [0, 12 * DAY, 500 * DAY]),
-      ...Array.from({ length: 5 }, () => [0, 30 * DAY, 500 * DAY]),
-    ];
-    const steps = [0, 1, 2].map(
-      (s): StepTimeStats => ({
-        min_ms: curves[0][s],
-        p10_ms: curves[0][s],
-        p25_ms: curves[0][s],
-        median_ms: curves[0][s],
-        p75_ms: curves[0][s],
-        p90_ms: Math.max(curves[0][s], curves[18][s]),
-        max_ms: Math.max(curves[0][s], curves[18][s]),
-        mean_ms: curves[0][s],
-      }),
-    );
-    const d = stepDistributions(curves, steps);
-    const traces = distributionTraces({
-      steps,
-      distributions: d.distributions,
-      topMs: d.histogram_top_ms,
-      y: (ms) => ms,
-      shape: "bars",
-      showElapsed: true,
-      showGap: false,
-      showReference: false,
-      anchor: "zero",
-      fmt: String,
-      resolutionMs: d.time_resolution_ms,
-      minBinCases: 20,
-    }) as { legendgroup?: string; line?: { width?: number }; x: (number | null)[]; y: unknown[] }[];
-    const strokes = traces.find((t) => t.legendgroup === "elapsed" && t.line?.width === 2);
-    expect(strokes?.y).toEqual([
-      12 * DAY,
-      12 * DAY,
-      null,
-      30 * DAY,
-      30 * DAY,
-      null,
-      500 * DAY,
-      500 * DAY,
-      null,
-    ]);
-    // The longest stroke (19 cases) makes the full width; the others are in proportion.
-    expect(strokes?.x[1]).toBeCloseTo(1 - (MAX_WIDTH * 14) / 19, 9);
-    expect(strokes?.x[4]).toBeCloseTo(1 - (MAX_WIDTH * 5) / 19, 9);
-    expect(strokes?.x[7]).toBeCloseTo(2 - MAX_WIDTH, 9);
+    const [elapsed, gap] = traces.filter((t) => t.fillcolor === "rgba(239, 95, 0, 0.3)");
+    expect(elapsed.y).toContain(29.5 * DAY);
+    expect(elapsed.y).toContain(39.5 * DAY);
+    expect(gap.y).toContain(9.5 * DAY);
+    // Step 1 left of its axis, the transition into step 2 right of step 1's.
+    expect(elapsed.x[1]).toBeLessThan(1);
+    expect(gap.x[7]).toBeGreaterThan(1);
   });
 
   const bins = (at: number, count: number) => Array.from({ length: 20 }, (_, b) => (b === at ? count : 0));
@@ -627,7 +486,7 @@ describe("distribution traces", () => {
   });
 
   it("regroups counts onto the lattice of the time resolution", () => {
-    // Bins of 0.25: midpoints 0.125, 0.375, 0.625, 0.875, 1.125 → nearest whole 0, 0, 1, 1, 1.
+    // Bins of 0.25: midpoints 0.125, 0.375, 0.625, 0.875, 1.125 -> nearest whole 0, 0, 1, 1, 1.
     expect(regroup([1, 2, 3, 4, 5], 0.25, 1)).toEqual([3, 12]);
   });
 
@@ -638,85 +497,6 @@ describe("distribution traces", () => {
     );
     expect(kdeBandwidth(days, 0.25)).toBeLessThan(1);
     expect(kdeBandwidth(days, 0.25, 1)).toBeGreaterThanOrEqual(1);
-  });
-
-  it("keeps a series the minimum reduced to one bin on the global scale", () => {
-    const stats = (max: number): StepTimeStats => ({
-      min_ms: 0,
-      p10_ms: 0,
-      p25_ms: 0,
-      median_ms: 0,
-      p75_ms: 0,
-      p90_ms: max,
-      max_ms: max,
-      mean_ms: 0,
-    });
-    const empty = new Array(10).fill(0);
-    const at = (pairs: [number, number][]) => {
-      const out = [...empty];
-      for (const [b, c] of pairs) out[b] = c;
-      return out;
-    };
-    const traces = distributionTraces({
-      steps: [stats(0), stats(80), stats(90)],
-      distributions: [
-        { elapsed: at([[0, 40]]), elapsed_above: 0, gap: null },
-        // Six cases in bin 1, single ones in bins 3, 5 and 7; the reference expects 7 in bin 3.
-        {
-          elapsed: at([
-            [1, 6],
-            [3, 1],
-            [5, 1],
-            [7, 1],
-          ]),
-          elapsed_above: 0,
-          elapsed_singles: [15, 15, 15, 15, 15, 15, 35, 55, 75],
-          gap: {
-            histogram: [...empty],
-            above: 0,
-            p25_ms: 0,
-            median_ms: 0,
-            p75_ms: 0,
-            reference: at([[3, 7]]),
-            reference_above: 0,
-          },
-        },
-        // Twenty cases each in bins 6 and 8.
-        {
-          elapsed: at([
-            [6, 20],
-            [8, 20],
-          ]),
-          elapsed_above: 0,
-          gap: null,
-        },
-      ],
-      topMs: 100,
-      y: (ms) => ms,
-      shape: "bars",
-      showElapsed: true,
-      showGap: false,
-      showReference: true,
-      anchor: "zero",
-      fmt: String,
-      minBinCases: 5,
-    }) as { name?: string; x: (number | null)[]; text?: string[] }[];
-    // Six cases against the twenty of step 3, not the full width of their own.
-    const outline = traces.find((t) => t.name === "Since case start");
-    const step2 = (outline?.x ?? []).filter((x): x is number => x !== null && x > 0.5 && x < 1);
-    expect(Math.min(...step2)).toBeCloseTo(1 - (MAX_WIDTH * 6) / 20, 9);
-    // The bin below the minimum says where its cases are.
-    const hovers = traces.flatMap((t) => t.text ?? []);
-    expect(hovers.find((h) => h.startsWith("30 - 40 since case start"))).toBe(
-      "30 - 40 since case start: 1 case, drawn one by one<br>independent: 7.0 expected",
-    );
-  });
-
-  it("returns the same masked arrays for the same counts and minimum", () => {
-    const raw = [2, 9];
-    const fine = [1, 1, 4, 5];
-    expect(maskSparse(raw, fine, 5)).toBe(maskSparse(raw, fine, 5));
-    expect(maskSparse(raw, fine, 5)).not.toBe(maskSparse(raw, fine, 3));
   });
 
   it("draws the first step when events out of time order put it after the case start", () => {
@@ -747,13 +527,9 @@ describe("distribution traces", () => {
       topMs: d.histogram_top_ms,
       y: (ms) => ms,
       shape: "bars",
-      showElapsed: true,
-      showGap: false,
-      showReference: false,
       anchor: "zero",
       fmt: String,
       resolutionMs: d.time_resolution_ms,
-      minBinCases: 1,
     }) as { name?: string; x: (number | null)[] }[];
     const xs = (traces.find((t) => t.name === "Since case start")?.x ?? []).filter((x) => x !== null);
     expect(xs.some((x) => x < 0)).toBe(true);
@@ -779,7 +555,7 @@ describe("distribution traces", () => {
       // Two cases log their first event 35 after another one.
       steps: [stats(35), stats(60)],
       distributions: [
-        { elapsed: at([[0, 1000]]), elapsed_above: 0, elapsed_singles: [35, 35], gap: null },
+        { elapsed: at([[0, 1000]]), elapsed_above: 0, gap: null },
         {
           elapsed: at([
             [5, 40],
@@ -792,12 +568,8 @@ describe("distribution traces", () => {
       topMs: 100,
       y: (ms) => ms,
       shape: "bars",
-      showElapsed: true,
-      showGap: false,
-      showReference: false,
       anchor: "zero",
       fmt: String,
-      minBinCases: 5,
     }) as { name?: string; x: (number | null)[] }[];
     const xs = (traces.find((t) => t.name === "Since case start")?.x ?? []).filter((x) => x !== null);
     // The second step's 40 cases make the full width, not a twenty-fifth of it.

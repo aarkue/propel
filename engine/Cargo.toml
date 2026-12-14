@@ -9,7 +9,13 @@ default-members = ["backend-shared", "app-bindings", "webserver"]
 # `default-features = false` so `viz-wasm` can stay minimal; the other crates list theirs.
 [workspace.dependencies]
 # Unreleased: graphlay 0.4.0. Back to the crates.io version with the next release.
-process_mining = { git = "https://github.com/aarkue/rust4pm", rev = "9c1758483047c7aa426286ad764ade2f2bfcdeb1", default-features = false }
+process_mining = { git = "https://github.com/aarkue/rust4pm", rev = "058b7567e405ef653622e955f33a7be49be453ff", default-features = false }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 opt-level = 3

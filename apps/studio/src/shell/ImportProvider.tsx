@@ -9,6 +9,7 @@ import {
   usePreferences,
 } from "../stores";
 import type { ItemKindInfo } from "@r4pm/client";
+import { freshId } from "@r4pm/components/extraction-blueprint";
 import { backend } from "../backends";
 import { addPanelToDockview } from "../panels/registry";
 import {
@@ -26,7 +27,7 @@ import { isModelKind, openModel } from "../models";
 import { openArtifact } from "../panels/open-artifact";
 import { loadArtifactCached } from "../persistence/session";
 import { useRelink } from "../stores/relink";
-import { extractPathsFromDataTransfer, filesOf } from "./dnd";
+import { baseName, type DroppedEntry, droppedEntries } from "./dnd";
 import { GlobalDropOverlay } from "./GlobalDropOverlay";
 import { ImportContext } from "./import-context";
 import { KindPickerDialog } from "./KindPickerDialog";
@@ -60,18 +61,24 @@ async function uniqueDatasetId(filename: string): Promise<string> {
   return firstFreeId(slugifyFilename(filename, "dataset"), taken);
 }
 
+const entryName = (e: DroppedEntry) => (e.path !== undefined ? baseName(e.path) : e.file.name);
+
+/** Each route has its own reach: a path goes through `dbcon`, a `File`'s bytes through the
+ *  registry. */
+const canBeSource = (e: DroppedEntry) =>
+  e.path !== undefined ? isExtractionSource(baseName(e.path)) : isExtractionSourceFile(e.file.name);
+
 /** Owns all import surfaces: hidden file input, window-wide drop zone (+ overlay), disambiguation picker. Generic over kinds. */
 export function ImportProvider({ children }: { children: ReactNode }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingKind = useRef<ItemKindInfo | null>(null);
   const [dragging, setDragging] = useState(false);
-  // A drop with an ambiguous extension needs disambiguation. The source is either an in-memory
-  // `File` (web / Windows) or a native `path` (desktop WebKit, OS file association).
-  const [picker, setPicker] = useState<{
-    name: string;
-    candidates: ImportCandidate[];
-    source: { kind: "file"; file: File } | { kind: "path"; path: string };
-  } | null>(null);
+  // A drop with an ambiguous extension needs disambiguation, asked once for all of a drop's files
+  // that share the question. Each is an in-memory `File` (web / Windows) or a native `path`
+  // (desktop WebKit, OS file association). `candidates` are the dataset kinds all of them can be.
+  const [picker, setPicker] = useState<{ entries: DroppedEntry[]; candidates: ImportCandidate[] } | null>(
+    null,
+  );
 
   const showExpertKinds = usePreferences((s) => s.showExpertKinds);
 
@@ -140,38 +147,35 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     })();
   }, []);
 
-  /** Open a blueprint panel already pointed at `src` as its one source. */
-  const openAsSource = useCallback((sourceId: string, connection: string) => {
-    addPanelToDockview("extraction-blueprint", undefined, {
-      connections: { [sourceId]: connection },
-    });
-  }, []);
-
-  /** A native path: the extractor opens the file where it lies. */
-  const openPathAsSource = useCallback(
-    (path: string) => {
-      const connection = connectionStringForPath(path);
-      if (!connection) return;
-      const sourceId = (path.split(/[\\/]/).pop() ?? "source").replace(/\.[^.]*$/, "") || "source";
-      openAsSource(sourceId, connection);
-    },
-    [openAsSource],
-  );
-
-  /** A browser `File` has no path, so its bytes are imported and read from the registry. */
-  const openFileAsSource = useCallback(
-    (file: File) => {
-      void (async () => {
+  /**
+   * Open one blueprint panel with every entry as a source: a native path is opened where it lies
+   * (`dbcon`), a `File` without one has its bytes imported and is read from the registry.
+   */
+  const openAsSources = useCallback((entries: DroppedEntry[]) => {
+    void (async () => {
+      const connections: Record<string, string> = {};
+      const add = (sourceId: string, connection: string) => {
+        const taken = Object.keys(connections);
+        connections[taken.includes(sourceId) ? freshId(sourceId, taken) : sourceId] = connection;
+      };
+      for (const { path, file } of entries) {
+        if (path !== undefined) {
+          const connection = connectionStringForPath(path);
+          if (connection) add(baseName(path).replace(/\.[^.]*$/, "") || "source", connection);
+          continue;
+        }
         try {
           const { sourceId, connection } = await importFileAsSource(backend, file);
-          openAsSource(sourceId, connection);
+          add(sourceId, connection);
         } catch (e) {
           toast.error(`Could not read "${file.name}": ${String(e)}`);
         }
-      })();
-    },
-    [openAsSource],
-  );
+      }
+      if (Object.keys(connections).length > 0) {
+        addPanelToDockview("extraction-blueprint", undefined, { connections });
+      }
+    })();
+  }, []);
 
   const handleDroppedFile = useCallback(
     (file: File) => {
@@ -188,21 +192,21 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (cands.length === 0 && asSource) {
-        openFileAsSource(file);
+        openAsSources([{ file }]);
         return;
       }
       if (cands.length === 1 && !asSource) {
         runImport(file, cands[0].kind, cands[0].ext);
         return;
       }
-      const ask = () => setPicker({ name: file.name, candidates: cands, source: { kind: "file", file } });
+      const ask = () => setPicker({ entries: [{ file }], candidates: cands });
       if (asSource) return ask();
       void candidateByContent(cands, async () => ({
         text: await file.slice(0, SNIFF_BYTES).text(),
         complete: file.size <= SNIFF_BYTES,
       })).then((c) => (c ? runImport(file, c.kind, c.ext) : ask()));
     },
-    [importableKinds, runImport, openFileAsSource],
+    [importableKinds, runImport, openAsSources],
   );
 
   // Native path-import (desktop): dispatch by kind. io-kind -> engine artifact store + viewer;
@@ -247,17 +251,39 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (cands.length === 0 && asSource) {
-        openPathAsSource(path);
+        openAsSources([{ path }]);
         return;
       }
-      const ask = () => setPicker({ name, candidates: cands, source: { kind: "path", path } });
+      const ask = () => setPicker({ entries: [{ path }], candidates: cands });
       const readHead = backend.readFileHead;
       if (asSource || !readHead) return ask();
       void candidateByContent(cands, () => readHead(path, SNIFF_BYTES)).then((c) =>
         c ? importPath(c.kind, path) : ask(),
       );
     },
-    [importableKinds, importPath, openPathAsSource],
+    [importableKinds, importPath, openAsSources],
+  );
+
+  /**
+   * A drop's files, each handled as on its own, except those that can be data sources: dropping a
+   * folder's CSVs is one extraction, so they open together in one blueprint, and where they could
+   * also be datasets the picker asks once for all of them.
+   */
+  const handleDroppedEntries = useCallback(
+    (entries: DroppedEntry[]) => {
+      const group = entries.filter(canBeSource);
+      for (const { path, file } of group.length < 2 ? entries : entries.filter((e) => !canBeSource(e))) {
+        if (path !== undefined) handleDroppedPath(path);
+        else handleDroppedFile(file);
+      }
+      if (group.length < 2) return;
+      const perEntry = group.map((e) => candidateKinds(importableKinds, entryName(e)));
+      const shared = perEntry[0].filter((c) => perEntry.every((cs) => cs.some((o) => o.kind === c.kind)));
+      // No dataset kind fits them all, so being sources together is the only choice left.
+      if (shared.length === 0) return openAsSources(group);
+      setPicker({ entries: group, candidates: shared });
+    },
+    [importableKinds, handleDroppedPath, handleDroppedFile, openAsSources],
   );
 
   const importKind = useCallback(
@@ -387,22 +413,13 @@ export function ImportProvider({ children }: { children: ReactNode }) {
 
       // On desktop prefer the native path: efficient (no bytes through IPC) and reliable. WebKitGTK
       // can present a placeholder-named File, so the path is the trustworthy source.
-      if (onDesktop) {
-        const paths = extractPathsFromDataTransfer(dt);
-        if (paths.length > 0) {
-          for (const p of paths) handleDroppedPath(p);
-          return;
-        }
-      }
-      const files = filesOf(dt);
-      if (files.length > 0) {
-        for (const f of files) handleDroppedFile(f);
-        return;
-      }
       const types = Array.from(dt?.types ?? []);
-      if (types.includes("Files") || types.includes("text/uri-list")) {
-        toast.error("Drop received but no files were attached.");
-      }
+      void droppedEntries(dt, onDesktop, backend.takeDroppedPaths).then((entries) => {
+        handleDroppedEntries(entries);
+        if (entries.length === 0 && (types.includes("Files") || types.includes("text/uri-list"))) {
+          toast.error("Drop received but no files were attached.");
+        }
+      });
     };
     const opts: AddEventListenerOptions = { capture: true };
     window.addEventListener("dragstart", onDragStart, opts);
@@ -422,7 +439,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("drop", onDrop, opts);
       if (clearTimer) clearTimeout(clearTimer);
     };
-  }, [handleDroppedFile, handleDroppedPath]);
+  }, [handleDroppedEntries]);
 
   // OS file association: import launch paths once the kind registry is loaded; macOS may deliver
   // files after startup, so also re-drain on the engine's `initial-files-changed` event.
@@ -472,26 +489,24 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       />
       {dragging && <GlobalDropOverlay />}
       <KindPickerDialog
-        filename={picker?.name ?? null}
+        filename={picker ? entryName(picker.entries[0]) : null}
+        count={picker?.entries.length}
         candidates={picker?.candidates ?? []}
         onPickSource={
-          // Each route has its own reach: a path goes through `dbcon` (csv/parquet included), a
-          // `File` goes through the registry (SQLite family only).
-          picker &&
-          (picker.source.kind === "path"
-            ? isExtractionSource(picker.name)
-            : isExtractionSourceFile(picker.name))
+          picker?.entries.every(canBeSource)
             ? () => {
-                if (picker.source.kind === "path") openPathAsSource(picker.source.path);
-                else openFileAsSource(picker.source.file);
+                openAsSources(picker.entries);
                 setPicker(null);
               }
             : undefined
         }
         onPick={(c) => {
-          if (picker) {
-            if (picker.source.kind === "file") runImport(picker.source.file, c.kind, c.ext);
-            else void importPath(c.kind, picker.source.path);
+          for (const entry of picker?.entries ?? []) {
+            // The kind is shared, its format is each file's own.
+            const own = candidateKinds(importableKinds, entryName(entry)).find((o) => o.kind === c.kind);
+            if (!own) continue;
+            if (entry.path !== undefined) void importPath(own.kind, entry.path);
+            else runImport(entry.file, own.kind, own.ext);
           }
           setPicker(null);
         }}

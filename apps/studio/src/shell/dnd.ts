@@ -60,3 +60,30 @@ export function filesOf(dt: DataTransfer | null): File[] {
       .filter((f): f is File => f !== null);
   return [];
 }
+
+/** The last component of a path, either separator. */
+export const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+/** One dropped file: a native path, or a `File` where no path is known or paths are not used. */
+export type DroppedEntry = { path: string; file?: undefined } | { file: File; path?: undefined };
+
+/**
+ * One entry per dropped file, by path where `usePaths` (a backend sharing the user's filesystem)
+ * and one is known, else by `File`. Reads `dt` before its first `await`, since the browser empties
+ * it once the drop event returns. The page alone may see only part of a drop: WebKitGTK gives it
+ * the first path of a multi-file drop and no `File`s, so where the backend records the native drop
+ * (`takeNativePaths`) and that list covers what the page saw, the native list wins.
+ */
+export async function droppedEntries(
+  dt: DataTransfer | null,
+  usePaths: boolean,
+  takeNativePaths?: () => Promise<string[]>,
+): Promise<DroppedEntry[]> {
+  const paths = usePaths ? extractPathsFromDataTransfer(dt) : [];
+  const files = filesOf(dt);
+  // Taken on every drop, so a recorded list never outlives the drop it came from.
+  const native = usePaths && takeNativePaths ? await takeNativePaths().catch(() => []) : [];
+  if (paths.length > 0 && paths.every((p) => native.includes(p))) return native.map((path) => ({ path }));
+  if (paths.length > 0) return paths.map((path) => ({ path }));
+  return files.map((file) => ({ file }));
+}

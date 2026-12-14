@@ -19,6 +19,7 @@ const ENTRIES = [
   ["@r4pm/components/petri", "src/petri/index.ts"],
   ["@r4pm/components/process-tree", "src/process-tree/index.ts"],
   ["@r4pm/components/charts", "src/charts/index.ts"],
+  ["@r4pm/components/extraction-blueprint", "src/extraction-blueprint/index.tsx"],
   ["@r4pm/components/ui", "src/ui/index.ts"],
 ];
 

@@ -125,6 +125,9 @@ export function createTauriBackend(): BackendContext {
     async getInitialFiles() {
       return (await invoke())<string[]>("get_initial_files");
     },
+    async takeDroppedPaths() {
+      return (await invoke())<string[]>("take_dropped_paths");
+    },
     async saveBytes(data, filename) {
       await (await invoke())("save_bytes", { data: Array.from(data), filename });
     },

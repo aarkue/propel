@@ -8,12 +8,15 @@ import { kindName } from "../file-kind";
  *  either loaded as a dataset or opened as the data an extraction reads. */
 export function KindPickerDialog({
   filename,
+  count = 1,
   candidates,
   onPick,
   onPickSource,
   onCancel,
 }: {
   filename: string | null;
+  /** How many files the choice applies to, all at once; `filename` is the first. */
+  count?: number;
   candidates: ImportCandidate[];
   onPick: (c: ImportCandidate) => void;
   /** Offered only for a file the extractor can open, and only when its real path is known --
@@ -29,35 +32,39 @@ export function KindPickerDialog({
       }}
     >
       <Dialog.Content maxWidth={onPickSource ? "560px" : "420px"} data-testid="kind-picker">
-        <Dialog.Title>Open “{filename}”</Dialog.Title>
+        <Dialog.Title>{count > 1 ? `Open ${count} files` : `Open “${filename}”`}</Dialog.Title>
         <Dialog.Description size="2" color="gray">
           {onPickSource
-            ? "This file can be a finished log, or the data you build one from."
+            ? count > 1
+              ? "These files can be finished logs, or the data you build one from."
+              : "This file can be a finished log, or the data you build one from."
             : "Choose how to open this file."}
         </Dialog.Description>
 
         <div className={onPickSource ? "mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" : "mt-3"}>
-          <PickerColumn
-            icon={<PiFileArrowUp size={20} />}
-            title="As a dataset"
-            detail="Load it as a log."
-            accent="indigo"
-            bare={!onPickSource}
-          >
-            {candidates.map((c) => (
-              <Button
-                key={c.kind}
-                variant="soft"
-                data-testid={`pick-kind-${c.kind}`}
-                onClick={() => onPick(c)}
-              >
-                {kindName(c.kind)}
-                <Text size="1" color="gray" ml="1">
-                  (.{c.ext})
-                </Text>
-              </Button>
-            ))}
-          </PickerColumn>
+          {candidates.length > 0 && (
+            <PickerColumn
+              icon={<PiFileArrowUp size={20} />}
+              title="As a dataset"
+              detail="Load it as a log."
+              accent="indigo"
+              bare={!onPickSource}
+            >
+              {candidates.map((c) => (
+                <Button
+                  key={c.kind}
+                  variant="soft"
+                  data-testid={`pick-kind-${c.kind}`}
+                  onClick={() => onPick(c)}
+                >
+                  {kindName(c.kind)}
+                  <Text size="1" color="gray" ml="1">
+                    (.{c.ext})
+                  </Text>
+                </Button>
+              ))}
+            </PickerColumn>
+          )}
 
           {onPickSource && (
             <PickerColumn

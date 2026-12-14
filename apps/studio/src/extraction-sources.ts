@@ -1,7 +1,6 @@
 // Two separate, non-mixable routes: `item://<registry id>` reads a `TabularSource`'s bytes from
 // the engine (works with no filesystem, e.g. in the browser); anything else is a `dbcon` connection
 // string that opens a real path. A blueprint mixing both would silently drop one group's mappings.
-import { fileUriToPath } from "./shell/dnd";
 
 /** Marks a `connections` entry as naming a registry item rather than a database. */
 export const SOURCE_ITEM_PREFIX = "item://";
@@ -41,21 +40,6 @@ export function connectionStringForPath(path: string): string | undefined {
   // csv/parquet/xlsx are opened by bare path; sqlite needs its scheme. List them explicitly so an
   // unknown extension can't fall into the sqlite branch.
   return ext === "csv" || ext === "parquet" || ext === "xlsx" ? path : `sqlite://${path}`;
-}
-
-/**
- * A connection string for one entry dropped on a blueprint canvas, or undefined when it names
- * nothing this build can open. The canvas hands over the raw drop text (a `text/uri-list` line on
- * desktop), so a `file://` URI must be decoded to a path before {@link connectionStringForPath}.
- */
-export function connectionForDroppedText(text: string): string | undefined {
-  const decoded = fileUriToPath(text);
-  if (decoded !== null) return connectionStringForPath(decoded);
-  // A dragged hyperlink is a URL, not a file: `https://host/shop.sqlite` would otherwise become
-  // `sqlite://https://host/shop.sqlite`.
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return undefined;
-  if (!text.includes("/") && !text.includes("\\")) return undefined;
-  return connectionStringForPath(text);
 }
 
 /** The format `TabularSource` should be told to store `filename`'s bytes as, or undefined when the

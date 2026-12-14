@@ -7124,14 +7124,12 @@ recorded: boolean
  */
 participations: number
 /**
- * The fewest distinct objects of the type an event of the activity has, `0` if some event
- * has none. A recorded cell counts the recorded participations, so a tagged log gives the
- * counts of its source log, and an added cell those expansion adds.
+ * The fewest distinct objects of the type per event of the activity. A recorded cell counts
+ * the recorded participations, an added cell the added ones.
  */
 minObjects: number
 /**
- * The most distinct objects of the type an event of the activity has, counted as for
- * [`Self::min_objects`].
+ * The most distinct objects of the type per event of the activity.
  */
 maxObjects: number
 /**
@@ -7240,6 +7238,14 @@ work: number
  * Whether the work limit stopped the search or expansion early.
  */
 limitReached: boolean
+/**
+ * Facts the flow layer entails, all of them for a preserving layer.
+ */
+entailed?: number
+/**
+ * Paths counted as not entailing because one step reached too many events.
+ */
+cappedPaths?: number
 /**
  * Unrecorded cells a relation writes, admitted or not.
  */
@@ -9355,8 +9361,7 @@ export interface ReflowOptions {
  */
 theta?: number
 /**
- * Also consider unrecorded cells that a relation of the object schema admits (the
- * expansion case). Off by default: the result then only tags the log.
+ * Also consider unrecorded cells that a relation of the object schema admits.
  */
 expand?: boolean
 /**
@@ -9373,9 +9378,9 @@ abstraction?: "ordering"
  */
 search?: ("heuristic" | "exact")
 /**
- * Most work before expansion is skipped and the search stops early, in units of roughly a
- * nanosecond, counted from the operations done so the outcome does not depend on the
- * machine. The result is preserving either way and reports [`ReflowStats::limit_reached`].
+ * Work limit for expansion and search, counted from operations and scaled to roughly
+ * nanoseconds, so the outcome does not depend on the machine. The result is preserving
+ * either way.
  */
 maxWork?: number
 }
@@ -9383,8 +9388,9 @@ maxWork?: number
 export interface AnnotatedOcpnOptions {
 discovery?: OcpnDiscoveryOptions
 /**
- * Also draw the non-flow cells as places: an involved cell as a self-loop place at its
- * transition, an implied cell as a copy of the determining flow type's places.
+ * Also draw the non-flow cells as places. An involved cell gets a self-loop place, or a
+ * place before and after its transition if no object takes part twice. An implied cell gets
+ * a copy of the determining flow type's places.
  */
 places?: boolean
 }

@@ -28,8 +28,10 @@ export interface BlueprintEditCallbacks {
     table: string,
     limit?: number,
   ) => Promise<TablePreview>;
-  /** A `dbcon` connection string for a file dropped on the canvas, or undefined if the host cannot open it. */
-  onConnectionForDrop?: (pathOrName: string) => string | undefined;
+  /** The sources for files dropped on the canvas, one `{ name, connection }` per file the host can
+   *  open; `name` is the file name the source id is derived from. Read `dataTransfer` before the
+   *  first `await`: the browser empties it once the drop event returns. */
+  onConnectionsForDrop?: (dataTransfer: DataTransfer) => Promise<{ name: string; connection: string }[]>;
   /** A native open dialog, resolving to an absolute path or undefined if cancelled. Absent on hosts with no filesystem, which hides the Browse affordance. */
   onPickFile?: (extensions: string[]) => Promise<string | undefined>;
   /** Per-kind availability on this host. Absent from the map = available; mapped to a string = shown but disabled, naming where it does work. */
@@ -51,6 +53,13 @@ export interface BlueprintEditCallbacks {
     /** What the host calls the resulting log in its own dataset list, shown instead of the opaque handle. */
     datasetLabel?: string;
   }>;
+  /** Runs the blueprint for its report only, without keeping the log. The assistant sends the
+   *  counts of this report to the model, and hides that option when the host gives no `onReport`. */
+  onReport?: (
+    blueprint: Blueprint,
+    connections: Record<string, string>,
+    catalog: ExtractionCatalog,
+  ) => Promise<ExtractionReport>;
   /** Compiles to SQL views instead of running -- pure, no connection needed, so a host can offer this even where `onRun` is hidden. */
   onCompile?: (
     blueprint: Blueprint,

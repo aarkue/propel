@@ -18,14 +18,14 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
-            args: '--target aarch64-apple-darwin'
+            args: '--target aarch64-apple-darwin --features duckdb-bundled'
           - platform: macos-latest
-            args: '--target x86_64-apple-darwin'
+            args: '--target x86_64-apple-darwin --features duckdb-bundled'
           # Oldest LTS still in standard support, so the AppImage only needs glibc 2.35.
           - platform: ubuntu-22.04
-            args: ''
+            args: '--features duckdb-bundled'
           - platform: windows-latest
-            args: ''
+            args: '--features duckdb-bundled'
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v5

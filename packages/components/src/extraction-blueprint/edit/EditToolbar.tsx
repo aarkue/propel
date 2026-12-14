@@ -10,6 +10,7 @@ import {
   PiGear,
   PiPlay,
   PiPlugsConnected,
+  PiSparkle,
   PiTrash,
   PiTreeStructure,
   PiWarningCircle,
@@ -57,7 +58,15 @@ export function LeftToolbar({
   );
 }
 
-export function RightToolbar({ onClear }: { onClear: () => void }) {
+export function RightToolbar({
+  onClear,
+  onAssist,
+  assistOpen,
+}: {
+  onClear: () => void;
+  onAssist?: () => void;
+  assistOpen?: boolean;
+}) {
   const edit = useEditContext();
   const [runOpen, setRunOpen] = useState(false);
   const [compileOpen, setCompileOpen] = useState(false);
@@ -78,6 +87,12 @@ export function RightToolbar({ onClear }: { onClear: () => void }) {
 
   return (
     <Flex align="center" gap="2">
+      {onAssist && (
+        <Button size="1" variant={assistOpen ? "solid" : "surface"} color={assistOpen ? undefined : "gray"} onClick={onAssist}>
+          <PiSparkle /> Assistant
+        </Button>
+      )}
+
       {callbacks.onValidate && (
         <Button
           size="1"

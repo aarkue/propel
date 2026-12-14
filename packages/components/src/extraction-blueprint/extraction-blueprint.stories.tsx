@@ -278,6 +278,7 @@ export const Default: StoryObj = {
           connections={connections}
           onConnectionsChange={setConnections}
           callbacks={mockCallbacks()}
+          assist={{}}
         />
       );
     }

@@ -105,6 +105,13 @@
     "code": "export interface ArcViolations {\n  sources: number;\n  violating_sources: number;\n  too_few: number;\n  too_many: number;\n  bindings: number;\n  violating_bindings: number;\n  found_histogram: { found: number; bindings: number; violating: boolean }[];\n  over_time: { start_ms: number; sources: number; violations: number }[];\n  bin_width_ms: number;\n  instead: { name: string; violations: number }[];\n  by_object_type: { name: string; violations: number }[];\n  top_objects: { object_type: string; id: string; violations: number }[];\n  examples: ArcViolation[];\n}"
   },
   {
+    "name": "AssistOptions",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/assist/AssistPanel.tsx",
+    "code": "/** Passing any options, even `{}`, enables the assistant. */\nexport interface AssistOptions {\n  /** Replaces `fetch` for requests to the provider, e.g., to send them through a desktop app,\n   *  which can also reach providers that refuse requests from web pages. */\n  fetch?: typeof fetch;\n}"
+  },
+  {
     "name": "AsyncBoundaryProps",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -138,6 +145,13 @@
     "entry": "@r4pm/components/charts",
     "file": "src/charts/object-attribute-changes-data.ts",
     "code": "/** A single attribute value change at a point in time. */\nexport interface AttributeChange {\n  time: string;\n  value: number | boolean | string | null;\n}"
+  },
+  {
+    "name": "AttributeMapping",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface AttributeMapping {\n  /**\n   * Attribute name in the resulting log.\n   */\n  name: string;\n  /**\n   * Column to read.\n   */\n  source_column: string;\n  /**\n   * Declared attribute type, or `None` to take the catalog's type for `source_column`.\n   */\n  value_type?: OCELAttributeType | null;\n}"
   },
   {
     "name": "AttributeValueSelection",
@@ -180,6 +194,41 @@
     "entry": "@r4pm/components",
     "file": "src/oc-declare/edit/edit-context.ts",
     "code": "/** Edge duration statistics payload (host-owned; mirrors backend `BinnedEdgeDurationStats`). */\nexport interface BinnedEdgeDurationStats {\n  bin_centers_ms: number[];\n  percentages: number[];\n  bin_labels: string[];\n  min_ms: number;\n  max_ms: number;\n}"
+  },
+  {
+    "name": "Blueprint",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface Blueprint {\n  /**\n   * How entity ids are rendered.\n   */\n  id_rendering?: \"raw\" | \"type-prefixed\";\n  /**\n   * The mappings.\n   */\n  mappings: MappingEntry[];\n  /**\n   * The row graph.\n   */\n  nodes: Node[];\n  /**\n   * What to do about a repeated object id.\n   */\n  on_duplicate_object?: \"first-wins\" | \"error\";\n  /**\n   * What to do about relations naming a missing entity.\n   */\n  on_missing_endpoint?: \"drop\" | \"create\" | \"error\";\n  /**\n   * Schema version. Checked against [`super::MODEL_VERSION`] during validation.\n   */\n  version: number;\n}"
+  },
+  {
+    "name": "BlueprintDocument",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/blueprint-file.ts",
+    "code": "/** How a blueprint is written to a file or the clipboard. */\nexport interface BlueprintDocument extends Blueprint {\n  /** Present only when the export explicitly opted in. */\n  connections?: Record<string, string>;\n}"
+  },
+  {
+    "name": "BlueprintEditCallbacks",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/edit-context.ts",
+    "code": "/** Injected backend callbacks; a missing one hides its own toolbar affordance (mirrors oc-declare's `EditCallbacks`). */\nexport interface BlueprintEditCallbacks {\n  onDiscoverCatalog?: (connections: Record<string, string>) => Promise<ExtractionCatalog>;\n  onColumnDomain?: (\n    connections: Record<string, string>,\n    sourceId: string,\n    table: string,\n    column: string,\n  ) => Promise<string[]>;\n  /** A few real rows of one table, for display only. Cheaper than `onColumnDomain`'s `SELECT DISTINCT` per column. */\n  onTablePreview?: (\n    connections: Record<string, string>,\n    sourceId: string,\n    table: string,\n    limit?: number,\n  ) => Promise<TablePreview>;\n  /** The sources for files dropped on the canvas, one `{ name, connection }` per file the host can\n   *  open; `name` is the file name the source id is derived from. Read `dataTransfer` before the\n   *  first `await`: the browser empties it once the drop event returns. */\n  onConnectionsForDrop?: (dataTransfer: DataTransfer) => Promise<{ name: string; connection: string }[]>;\n  /** A native open dialog, resolving to an absolute path or undefined if cancelled. Absent on hosts with no filesystem, which hides the Browse affordance. */\n  onPickFile?: (extensions: string[]) => Promise<string | undefined>;\n  /** Per-kind availability on this host. Absent from the map = available; mapped to a string = shown but disabled, naming where it does work. */\n  connectionKindAvailability?: Partial<Record<ConnectionKind, string>>;\n  /** Pick a file and get back a finished connection string, for a backend with no filesystem that\n   *  reads bytes into the registry and returns an `item://` string instead of a path. */\n  onAddFileSource?: (extensions: string[]) => Promise<string | undefined>;\n  onValidate?: (blueprint: Blueprint, catalog: ExtractionCatalog) => Promise<ValidationError[]>;\n  /** `ocelHandle` is an opaque string, since this package cannot depend on @r4pm/client for a branded type.\n   *  `catalog` is what the editor already discovered, so the runner need not rediscover it. */\n  onRun?: (\n    blueprint: Blueprint,\n    connections: Record<string, string>,\n    catalog: ExtractionCatalog,\n  ) => Promise<{\n    ocelHandle: string;\n    /** Absent when the host's run path cannot produce one; left optional rather than faked with a zeroed report, which `RunPanel` would misread as \"ran fine, produced nothing\". */\n    report?: ExtractionReport;\n    /** What the host calls the resulting log in its own dataset list, shown instead of the opaque handle. */\n    datasetLabel?: string;\n  }>;\n  /** Runs the blueprint for its report only, without keeping the log. The assistant sends the\n   *  counts of this report to the model, and hides that option when the host gives no `onReport`. */\n  onReport?: (\n    blueprint: Blueprint,\n    connections: Record<string, string>,\n    catalog: ExtractionCatalog,\n  ) => Promise<ExtractionReport>;\n  /** Compiles to SQL views instead of running -- pure, no connection needed, so a host can offer this even where `onRun` is hidden. */\n  onCompile?: (\n    blueprint: Blueprint,\n    catalog: ExtractionCatalog,\n    shape: EmissionShape,\n    dialect?: SqlDialect,\n  ) => Promise<CompiledOcel>;\n}"
+  },
+  {
+    "name": "BlueprintGraphProps",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/BlueprintGraph.tsx",
+    "code": "export interface BlueprintGraphProps {\n  value: EditorBlueprint;\n  onChange?: (next: EditorBlueprint) => void;\n  editable?: boolean;\n  /** Connections are held here (or by the host, via `onConnectionsChange`) -- never in `value`. */\n  connections?: Record<string, string>;\n  onConnectionsChange?: (next: Record<string, string>) => void;\n  /** Controlled catalog; when absent, fetched via `callbacks.onDiscoverCatalog` on connection\n   *  changes (debounced), falling back to an empty catalog with none. */\n  catalog?: ExtractionCatalog;\n  callbacks?: BlueprintEditCallbacks;\n  /** Lays the graph out. Defaults to `ViewerConfig.viz`. Without one, auto-layout places nodes in\n   *  columns by their distance from the sources. */\n  viz?: VizTransport;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** Enables the language model assistant. */\n  assist?: AssistOptions;\n  className?: string;\n}"
+  },
+  {
+    "name": "BlueprintNodeData",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/nodes/types.ts",
+    "code": "/** ReactFlow node `data` for the four row-graph node components. */\nexport interface BlueprintNodeData {\n  node: EditorNode;\n  errorCount?: number;\n  /** This node's table schema from the catalog, when known -- a Source node renders it as a\n   *  column list, so an undiscovered catalog shows \"not discovered\" rather than a wrong schema.\n   *  `ExtractionCatalog` carries no primary-key information, so unlike OCPQ's TableNode there is\n   *  no key marker to show. */\n  columns?: Record<string, ColumnSchema>;\n  [key: string]: unknown;\n}"
   },
   {
     "name": "CardPickerButtonProps",
@@ -231,6 +280,34 @@
     "code": "export type ColorResolver = (scope: string, key: string) => string | undefined;"
   },
   {
+    "name": "ColumnHint",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/schema-resolution.ts",
+    "code": "/** Rank columns so the ones a field is asking for float to the top: an id field surfaces `*_id`\n *  columns, a timestamp field surfaces date/time ones. Mirrors OCPQ's `typeHint` sorting, which is\n *  what made its column pickers feel like they knew what you meant. */\nexport type ColumnHint = \"id\" | \"timestamp\" | \"type\" | \"activity\" | \"string\";"
+  },
+  {
+    "name": "ColumnInfo",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/schema-resolution.ts",
+    "code": "/** Display metadata for one column as seen at a node. */\nexport interface ColumnInfo {\n  name: string;\n  /** The source's own type spelling, when it can be traced back to a table. */\n  colType?: string;\n  nullable?: boolean;\n  kind?: ValueKind;\n  /** Distinct values, when the host has fetched this column's domain into the catalog. */\n  samples?: string[];\n}"
+  },
+  {
+    "name": "ColumnPickerProps",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/ColumnPicker.tsx",
+    "code": "export interface ColumnPickerProps {\n  /** Node whose resolved schema this picks from -- a node downstream of a Join/Union has a derived\n   *  schema (see ../schema-resolution.ts), not the raw table schema. */\n  nodeId: string;\n  value: string;\n  onValueChange: (value: string) => void;\n  placeholder?: string;\n  /** Floats the columns a field of this sort usually wants to the top of the list. */\n  hint?: ColumnHint;\n  /** Offer a \"None\" row that clears the value. */\n  allowEmpty?: boolean;\n  className?: string;\n}"
+  },
+  {
+    "name": "ColumnSchema",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface ColumnSchema {\n  /**\n   * The source's own type name, verbatim, for example `INTEGER` or `timestamp`.\n   */\n  col_type: string;\n  /**\n   * Column name.\n   */\n  name: string;\n  /**\n   * Whether the source permits `NULL` here.\n   */\n  nullable: boolean;\n}"
+  },
+  {
     "name": "ComboboxProps",
     "kind": "interface",
     "entry": "@r4pm/components/ui",
@@ -245,11 +322,46 @@
     "code": "export interface ComparedArc {\n  kind: \"follows\" | \"start\" | \"end\";\n  from: string;\n  to: string;\n  a: number;\n  b: number;\n}"
   },
   {
+    "name": "CompareOp",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type CompareOp = \"eq\" | \"ne\" | \"lt\" | \"le\" | \"gt\" | \"ge\";"
+  },
+  {
+    "name": "CompiledOcel",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface CompiledOcel {\n  dialect: SqlDialect;\n  errors: CompileError[];\n  probes: Probe[];\n  shape: EmissionShape;\n  views: ViewDef[];\n}"
+  },
+  {
+    "name": "CompileError",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface CompileError {\n  /**\n   * The mapping this is about, or `None` for a blueprint-level problem.\n   */\n  mapping?: MappingRef | null;\n  /**\n   * Why it could not be compiled.\n   */\n  reason:\n    | {\n        SynthesizedId: {\n          /**\n           * The absent field.\n           */\n          field: string;\n        };\n      }\n    | {\n        DynamicTypeName: {\n          /**\n           * Why no domain was available.\n           */\n          detail: string;\n          /**\n           * The position whose type is dynamic.\n           */\n          field: string;\n        };\n      }\n    | {\n        TypeDomainTooLarge: {\n          /**\n           * The cap.\n           */\n          cap: number;\n          /**\n           * The column the domain came from.\n           */\n          column: string;\n          /**\n           * How many values it has.\n           */\n          size: number;\n        };\n      }\n    | {\n        ReservedTypeName: {\n          /**\n           * The offending type name.\n           */\n          name: string;\n        };\n      }\n    | {\n        UnknownNode: {\n          /**\n           * The node id.\n           */\n          node: string;\n        };\n      }\n    | {\n        UnresolvedNodeSchema: {\n          /**\n           * The node id.\n           */\n          node: string;\n        };\n      }\n    | {\n        NodeCycle: {\n          /**\n           * A node id taking part in the cycle.\n           */\n          node: string;\n        };\n      }\n    | {\n        EmptyProjection: {\n          /**\n           * The node id.\n           */\n          node: string;\n        };\n      }\n    | {\n        EmptyUnion: {\n          /**\n           * The node id.\n           */\n          node: string;\n        };\n      }\n    | {\n        UnknownColumn: {\n          /**\n           * The column name.\n           */\n          column: string;\n          /**\n           * Which position referenced it.\n           */\n          field: string;\n        };\n      }\n    | {\n        UndeclaredColumnKind: {\n          /**\n           * The catalog's own type string.\n           */\n          col_type: string;\n          /**\n           * The column name.\n           */\n          column: string;\n          /**\n           * Which position referenced it.\n           */\n          field: string;\n        };\n      }\n    | {\n        UnstableIdentityRendering: {\n          /**\n           * The catalog's own type string.\n           */\n          col_type: string;\n          /**\n           * The column name.\n           */\n          column: string;\n          /**\n           * Which position referenced it.\n           */\n          field: string;\n        };\n      }\n    | {\n        UnstableDisplayRendering: {\n          /**\n           * The catalog's own type string.\n           */\n          col_type: string;\n          /**\n           * The column name.\n           */\n          column: string;\n          /**\n           * Which position referenced it.\n           */\n          field: string;\n        };\n      }\n    | {\n        ResidualTimestamp: {\n          /**\n           * What about it is residual.\n           */\n          detail: string;\n        };\n      }\n    | {\n        UndecidableJoinKey: {\n          /**\n           * The catalog's own type string.\n           */\n          col_type: string;\n          /**\n           * The column name.\n           */\n          column: string;\n          /**\n           * The join node's id.\n           */\n          node: string;\n          /**\n           * Which side the column is on.\n           */\n          side: string;\n        };\n      }\n    | {\n        InvalidRegex: {\n          /**\n           * The compiler's message.\n           */\n          message: string;\n          /**\n           * The pattern.\n           */\n          pattern: string;\n        };\n      }\n    | {\n        InvalidTemplate: {\n          /**\n           * What is wrong with it.\n           */\n          reason: string;\n          /**\n           * The template text.\n           */\n          template: string;\n        };\n      }\n    | {\n        AttributeCoercion: {\n          /**\n           * The attribute name.\n           */\n          attribute: string;\n          /**\n           * The catalog's own type string.\n           */\n          col_type: string;\n          /**\n           * The source column.\n           */\n          column: string;\n          /**\n           * The declared OCEL attribute type.\n           */\n          declared: string;\n        };\n      }\n    | {\n        DynamicTypeAttributeConflict: {\n          /**\n           * The attribute name.\n           */\n          attribute: string;\n        };\n      }\n    | {\n        ViewCycle: {\n          /**\n           * The relation's name.\n           */\n          view: string;\n        };\n      }\n    | {\n        Invalid: {\n          /**\n           * The rendered validation error.\n           */\n          detail: string;\n        };\n      };\n}"
+  },
+  {
     "name": "ConfirmButtonProps",
     "kind": "interface",
     "entry": "@r4pm/components/ui",
     "file": "src/ui/ConfirmButton.tsx",
     "code": "export interface ConfirmButtonProps {\n  /** Run only after the user confirms in the popover. */\n  onConfirm: () => void;\n  /** Trigger button content. */\n  children: ReactNode;\n  /** Prompt shown in the popover. Defaults to \"Are you sure?\". */\n  message?: ReactNode;\n  confirmLabel?: string;\n  cancelLabel?: string;\n  color?: ButtonProps[\"color\"];\n  variant?: ButtonProps[\"variant\"];\n  size?: ButtonProps[\"size\"];\n  disabled?: boolean;\n  title?: string;\n}"
+  },
+  {
+    "name": "ConnectionDraft",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/connection-string.ts",
+    "code": "export interface ConnectionDraft {\n  kind: ConnectionKind;\n  /** File-backed kinds: the path. */\n  path: string;\n  /** CSV only. Empty means the default (comma). */\n  delimiter: string;\n  host: string;\n  port: string;\n  user: string;\n  password: string;\n  database: string;\n  /** `custom`: the verbatim string. */\n  raw: string;\n}"
+  },
+  {
+    "name": "ConnectionKind",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/connection-string.ts",
+    "code": "export type ConnectionKind = \"csv\" | \"parquet\" | \"xlsx\" | \"sqlite\" | \"duckdb\" | \"postgres\" | \"custom\";"
   },
   {
     "name": "ConstraintEdgeData",
@@ -285,6 +397,13 @@
     "entry": "@r4pm/components",
     "file": "src/oc-declare/model.ts",
     "code": "export interface DeclareNode {\n  id: string;\n  type: string;\n  kind: \"activity\" | \"init\" | \"exit\";\n  position?: { x: number; y: number };\n}"
+  },
+  {
+    "name": "DerivedEdge",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.ts",
+    "code": "export interface DerivedEdge {\n  /** `${sourceId}->${targetId}#${handle}`; handle disambiguates a Join's two target handles. */\n  id: string;\n  source: string;\n  target: string;\n  /** Which of a Join's two named target handles this edge feeds. Undefined for every other op. */\n  sourceHandle?: \"left\" | \"right\";\n  /** `row`: node feeds node. `mapping`: node feeds a mapping node. Drives edge color. */\n  kind: EdgeKind;\n  /** For `mapping` edges, the target's kind -- so the edge is colored like the node it feeds. */\n  targetKind?: Target[\"type\"];\n}"
   },
   {
     "name": "DescribedProgress",
@@ -341,6 +460,13 @@
     "entry": "@r4pm/components",
     "file": "src/dfg/util/performance-types.ts",
     "code": "/** Case-centric DF performance statistics: one entry per directly-follows arc. */\nexport type DfPerformance = {\n  arcs: Array<DfArcDuration>;\n};"
+  },
+  {
+    "name": "DisclosureProps",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/Disclosure.tsx",
+    "code": "export interface DisclosureProps {\n  title: string;\n  /** One line describing what is inside while it is shut -- \"auto-generated UUID\", \"2 mapped\",\n   *  \"none\". A section whose summary says \"none\" is visibly safe to leave alone. */\n  summary?: string;\n  /** Shown as a badge next to the title, for a count of what is configured inside. */\n  count?: number;\n  /** Start open. Use for a section that is already configured, so loading a blueprint shows what\n   *  it actually does rather than hiding it behind a caret. */\n  defaultOpen?: boolean;\n  children: ReactNode;\n}"
   },
   {
     "name": "DiscoveredPathSchema",
@@ -406,6 +532,27 @@
     "code": "export interface DottedChartProps {\n  /** Computed dots (`dots_per_color` + `y_values`). Undefined while loading. */\n  data?: DottedChartData;\n  loading?: boolean;\n  error?: unknown;\n  onRetry?: () => void;\n  /** Controlled axis selection (the viz `controls`). Defaults to Time/Case/Activity when omitted. */\n  controls?: DottedChartAxisConfig;\n  /** When provided, shows the axis \"Configure\" popover and reports changes here; omit to hide axis controls (e.g. no backend). */\n  onControlsChange?: (next: DottedChartAxisConfig) => void;\n  /** Optional bridge for downstream filtering (time-range selection). */\n  onSelect?: (s: { scope: string; key: string }) => void;\n  /** @deprecated The host panel shows the title. */\n  title?: string;\n}"
   },
   {
+    "name": "DraftKind",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/node-draft.ts",
+    "code": "/** Everything the dialog can create. Mapping kinds mirror `Target`'s variants plus the `Ordered`\n *  group; transform kinds mirror the three non-Source `NodeOp`s. A Source is not here: it is added\n *  from the table picker, which needs a source id and a table name rather than a config form. */\nexport type DraftKind = Target[\"type\"] | \"ordered\" | \"filter\" | \"join\" | \"union\";"
+  },
+  {
+    "name": "DropReason",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type DropReason =\n  | \"UnresolvedEndpoint\"\n  | \"UnparseableTimestamp\"\n  | \"MissingTimestamp\"\n  | \"NullOrUnrenderableId\"\n  | \"PredicateExcluded\"\n  | \"IdTypeCollision\"\n  | \"DuplicateObjectRejected\";"
+  },
+  {
+    "name": "DuplicateObjectPolicy",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type DuplicateObjectPolicy = \"first-wins\" | \"error\";"
+  },
+  {
     "name": "DurationStyle",
     "kind": "type",
     "entry": "@r4pm/components",
@@ -418,6 +565,13 @@
     "entry": "@r4pm/components",
     "file": "src/oc-declare-explorer/model.ts",
     "code": "/** Edge duration histogram, as the OC-DECLARE stats sheet takes it, with the number of durations. */\nexport type EdgeDurations = BinnedEdgeDurationStats & { total_count?: number };"
+  },
+  {
+    "name": "EdgeKind",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.ts",
+    "code": "export type EdgeKind = \"row\" | \"mapping\";"
   },
   {
     "name": "EdgeRoute",
@@ -448,11 +602,39 @@
     "code": "export interface EditableTree {\n  root: EditableNode;\n}"
   },
   {
+    "name": "EditContextValue",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/edit-context.ts",
+    "code": "export interface EditContextValue {\n  model: EditorBlueprint;\n  mutate: (fn: (m: EditorBlueprint) => EditorBlueprint) => void;\n  /** Never part of `EditorBlueprint`/`Blueprint` (spec 1.7, 2.6), so \"export blueprint as JSON\" can't leak a secret into it. */\n  connections: Record<string, string>;\n  onConnectionsChange: (next: Record<string, string>) => void;\n  catalog: ExtractionCatalog;\n  errors: ValidationError[];\n  callbacks: BlueprintEditCallbacks;\n  selectedNodeId: string | null;\n  onSelectNode: (id: string | null) => void;\n  runLayout: () => void;\n  /** Open the add-child dialog with `nodeId` preselected as the row source. Called from the `+`\n   *  affordance on a row-producing node, and from the canvas after a table is added. */\n  onAddChild: (nodeId: string) => void;\n  /** Open the configuration dialog for a Filter/Join/Union node. */\n  onEditNode: (nodeId: string) => void;\n  /** Open the configuration dialog for a mapping node. */\n  onEditMapping: (mappingId: string) => void;\n  /** Open the connections dialog. Held by the graph rather than by the toolbar, so the empty\n   *  state can offer connecting a source as the first step. */\n  onOpenConnections: () => void;\n}"
+  },
+  {
+    "name": "EditorBlueprint",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.ts",
+    "code": "export interface EditorBlueprint {\n  version: number;\n  idRendering: IdRendering;\n  nodes: EditorNode[];\n  mappings: EditorMapping[];\n  onMissingEndpoint: MissingEndpointPolicy;\n  onDuplicateObject: DuplicateObjectPolicy;\n}"
+  },
+  {
     "name": "EditorEdgePatch",
     "kind": "type",
     "entry": "@r4pm/components/petri",
     "file": "src/petri/editor/Editor.tsx",
     "code": "/** Cosmetic patch for one arc, matched to a live edge by its (source, target). */\nexport type EditorEdgePatch = {\n  from: string;\n  to: string;\n  style?: React.CSSProperties;\n  className?: string;\n  label?: string;\n  elementStyle?: ElementStyle;\n  onClick?: (e: React.MouseEvent) => void;\n  onContextMenu?: (e: React.MouseEvent) => void;\n};"
+  },
+  {
+    "name": "EditorMapping",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.ts",
+    "code": "export interface EditorMapping {\n  /** UI-only, canvas-stable. Reassigned by index on every `fromBlueprint`. */\n  id: string;\n  entry: MappingEntry;\n  /** UI-only; absent -> the host runs layout. */\n  position?: { x: number; y: number };\n}"
+  },
+  {
+    "name": "EditorNode",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.ts",
+    "code": "export interface EditorNode {\n  id: string;\n  label?: string;\n  op: NodeOp;\n  /** UI-only; not part of Blueprint. Absent on a freshly-parsed/pasted document -> the host runs layout. */\n  position?: { x: number; y: number };\n}"
   },
   {
     "name": "EditorProps",
@@ -474,6 +656,13 @@
     "entry": "@r4pm/components",
     "file": "src/petri-net.tsx",
     "code": "/** What a transition/arc resolver returns; all fields optional. */\nexport interface ElementPresentation extends ElementInteractions {\n  /** Highlight, dim or annotate the element, on screen and in the exported image (rust4pm's\n   *  `ElementStyle`, e.g., a heatmap fill or an `extra_label` line under the label). */\n  elementStyle?: ElementStyle;\n  /** On-screen CSS only. */\n  style?: CSSProperties;\n  className?: string;\n  label?: string;\n  /** Replace the element's inner content entirely (e.g. an icon). */\n  renderContent?: () => ReactNode;\n  /** SVG markup the exported image draws over a transition, in the image's coordinates, e.g., what\n   *  `renderContent` adds on screen. `box` is the transition's bounds. */\n  exportDecoration?: (box: SvgBox) => string;\n}"
+  },
+  {
+    "name": "EmissionShape",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type EmissionShape = \"PerType\" | \"Consolidated\";"
   },
   {
     "name": "EmptyStateProps",
@@ -502,6 +691,13 @@
     "entry": "@r4pm/components",
     "file": "src/shared/alignment-types.ts",
     "code": "export interface EscapingEdgeSummary {\n  prefix_tail: (string | null)[];\n  prefix_len: number;\n  escaping?: string | null;\n  weight: number;\n}"
+  },
+  {
+    "name": "EventEndpoint",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface EventEndpoint {\n  /**\n   * The event's type. Required under [`IdRendering::TypePrefixed`].\n   */\n  event_type?: ValueExpression | null;\n  /**\n   * Produces one text value from a row.\n   *\n   * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n   * and qualifiers. Every variant propagates absence, so if any input has no\n   * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n   */\n  id:\n    | {\n        /**\n         * Column name.\n         */\n        column: string;\n        type: \"column\";\n      }\n    | {\n        type: \"constant\";\n        /**\n         * The value.\n         */\n        value: string;\n      }\n    | {\n        /**\n         * The template.\n         */\n        template: string;\n        type: \"template\";\n      }\n    | {\n        /**\n         * Parts, tried in order.\n         */\n        parts: ValueExpression[];\n        type: \"coalesce\";\n      };\n}"
   },
   {
     "name": "EventLogEditorProps",
@@ -602,11 +798,46 @@
     "code": "export interface ExpandableRowProps {\n  expanded: boolean;\n  onToggle: () => void;\n  /** The row's cells after the toggle. */\n  children: ReactNode;\n  /** Shown under the row while it is expanded. */\n  detail?: ReactNode;\n  /** Columns of the table, the toggle's included, for the detail to span. */\n  columns: number;\n}"
   },
   {
+    "name": "ExportedBlueprint",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/blueprint-file.ts",
+    "code": "export interface ExportedBlueprint {\n  json: string;\n  /** Whether any connection string was actually written, for the UI to say so plainly. */\n  includedConnections: boolean;\n}"
+  },
+  {
     "name": "ExportMenuPlacement",
     "kind": "type",
     "entry": "@r4pm/components",
     "file": "src/viewer/export.tsx",
     "code": "/** Where the export button sits inside the frame. Move it when a viewer has its own corner chrome. */\nexport type ExportMenuPlacement = \"top-right\" | \"top-left\" | \"bottom-right\" | \"bottom-left\";"
+  },
+  {
+    "name": "ExtractionCatalog",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface ExtractionCatalog {\n  /**\n   * Column domains, keyed by source id, then table name, then column name.\n   */\n  domains: {\n    [k: string]: {\n      [k: string]: {\n        [k: string]: string[];\n      };\n    };\n  };\n  /**\n   * A handful of real rows per table, keyed by source id then table name, to show a person\n   * what the data looks like.\n   *\n   * Deliberately unreachable through the [`Catalog`] trait: unlike\n   * [`domains`](ExtractionCatalog::domains), a preview is incomplete, so compiling from one\n   * would emit views only for the types that happened to appear first.\n   */\n  previews?: {\n    [k: string]: {\n      [k: string]: TablePreview;\n    };\n  };\n  /**\n   * Table schemas, keyed by source id then table name.\n   */\n  tables: {\n    [k: string]: {\n      [k: string]: TableSchema;\n    };\n  };\n}"
+  },
+  {
+    "name": "ExtractionError",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type ExtractionError =\n  | {\n      Invalid: ValidationError[];\n    }\n  | {\n      MissingProvider: {\n        /**\n         * The missing source id.\n         */\n        source_id: string;\n      };\n    }\n  | {\n      InvalidRegex: {\n        /**\n         * The compiler's message.\n         */\n        message: string;\n        /**\n         * The offending pattern.\n         */\n        pattern: string;\n      };\n    }\n  | {\n      JoinKeyColumnMissing: {\n        /**\n         * The key column, as named on that side.\n         */\n        column: string;\n        /**\n         * The `Join` node.\n         */\n        node: string;\n        /**\n         * `\"left\"` or `\"right\"`.\n         */\n        side: string;\n      };\n    }\n  | {\n      Provider: {\n        /**\n         * The node being read when the failure happened.\n         */\n        node: string;\n        /**\n         * The underlying error.\n         */\n        source:\n          | {\n              UnknownTable: {\n                /**\n                 * The table name.\n                 */\n                table: string;\n              };\n            }\n          | {\n              UnknownColumn: {\n                /**\n                 * The column name.\n                 */\n                column: string;\n                /**\n                 * The table name.\n                 */\n                table: string;\n              };\n            }\n          | \"QueryUnsupported\"\n          | {\n              Backend: {\n                /**\n                 * The backend's error message.\n                 */\n                message: string;\n                /**\n                 * The table being read when the failure happened.\n                 */\n                table: string;\n              };\n            };\n      };\n    }\n  | {\n      Sink: {\n        /**\n         * What was being added when the failure happened.\n         */\n        context: string;\n        /**\n         * The underlying error.\n         */\n        source:\n          | {\n              DuplicateEvent: {\n                /**\n                 * The repeated id.\n                 */\n                id: string;\n              };\n            }\n          | {\n              DuplicateObject: {\n                /**\n                 * The repeated id.\n                 */\n                id: string;\n              };\n            }\n          | {\n              IdTypeCollision: {\n                /**\n                 * The contested id.\n                 */\n                id: string;\n              };\n            }\n          | {\n              UnknownType: {\n                /**\n                 * `\"event\"` or `\"object\"`.\n                 */\n                kind: string;\n                /**\n                 * The undeclared type name.\n                 */\n                name: string;\n              };\n            }\n          | \"InvalidRef\"\n          | {\n              Backend: string;\n            };\n      };\n    }\n  | {\n      IdTypeCollision: {\n        /**\n         * The contested id.\n         */\n        id: string;\n        mapping: MappingRef;\n        /**\n         * The type this row wanted the id for. The type that already holds it is whatever the\n         * sink reports for that id.\n         */\n        requested_type: string;\n      };\n    }\n  | {\n      ConflictingAttributeType: {\n        /**\n         * The attribute.\n         */\n        attribute: string;\n        /**\n         * The type the later declaration gave it.\n         */\n        conflicting: \"String\" | \"Time\" | \"Integer\" | \"Float\" | \"Boolean\" | \"Null\";\n        /**\n         * The type it was declared with first.\n         */\n        declared: \"String\" | \"Time\" | \"Integer\" | \"Float\" | \"Boolean\" | \"Null\";\n        /**\n         * `\"event\"` or `\"object\"`.\n         */\n        kind: string;\n        /**\n         * The entity type.\n         */\n        type_name: string;\n      };\n    }\n  | {\n      DuplicateObject: {\n        /**\n         * The repeated id.\n         */\n        id: string;\n        mapping: MappingRef;\n      };\n    }\n  | {\n      MissingEndpoint: {\n        /**\n         * Which endpoint (`\"event\"`, `\"object\"`, `\"source\"`, `\"target\"`, ...).\n         */\n        endpoint: string;\n        /**\n         * The unresolved id.\n         */\n        id: string;\n        mapping: MappingRef;\n      };\n    }\n  | {\n      MissingEndpointsAtFinalize: {\n        /**\n         * How many relations the sink could not resolve. Usually equals an eager sink's\n         * [`MissingEndpoint`](Self::MissingEndpoint) count for the same run, but can exceed it:\n         * a deferring sink also stages the inline references of a `Target::Event` whose event\n         * this run dropped, which an eager sink never asks about.\n         */\n        count: number;\n      };\n    };"
+  },
+  {
+    "name": "ExtractionReport",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface ExtractionReport {\n  /**\n   * Non-fatal problems collected while running: a policy configured to error\n   * (`on_duplicate_object: Error`, `on_missing_endpoint: Error`), or an attribute type two\n   * mappings disagreed on. Extraction continues past these. See [`ExtractionError`] for what\n   * aborts it instead.\n   *\n   * Capped at [`MAX_REPORTED_ERRORS`], with the remainder counted in\n   * [`errors_suppressed`](Self::errors_suppressed).\n   */\n  errors: ExtractionError[];\n  /**\n   * Non-fatal problems the run hit past [`MAX_REPORTED_ERRORS`], which\n   * [`errors`](Self::errors) therefore does not name. Zero for every run under the cap.\n   */\n  errors_suppressed: number;\n  finalize: FinalizeReport;\n  /**\n   * One entry per mapping executed, in desugared blueprint order: the order the author wrote\n   * the mappings in, with each ordered group expanded in place. Not execution order,\n   * which is multi-pass and grouped by node. Each entry's [`MappingRef::path`] names the\n   * authored entry.\n   */\n  per_mapping: MappingStats[];\n  /**\n   * Nodes whose source could have executed the whole node but the compiler declined to build\n   * the query for, paired with the reason, and deduplicated per node.\n   *\n   * Always safe, since the executor runs the node itself. Reported because falling back on a\n   * `Join` is the one execution path whose memory grows with the data, so this explains a\n   * non-zero [`rows_materialized`](Self::rows_materialized).\n   */\n  pushdown_declined: PushdownDeclined[];\n  /**\n   * Rows every `Join`/`Union` materialization this run performed produced, summed across\n   * materializations rather than peaked: an upper bound on peak buffered rows. A cached\n   * materialization is counted once, when computed.\n   *\n   * Zero when no mapping's node graph contains a `Join` or `Union`, since a pure\n   * `Source -> Filter` chain streams. Zero is therefore a witness that the run streamed.\n   */\n  rows_materialized: number;\n  /**\n   * Where the run's wall-clock time went.\n   *\n   * `None` from [`extract`](super::extract::extract) itself, which is handed open providers\n   * and cannot know what they cost to obtain. The runner that owns the connections fills this\n   * in, as the `extraction-dbcon` bindings do. Also kept out of `extract` because\n   * `std::time::Instant` panics on `wasm32-unknown-unknown`.\n   */\n  timing?: ExtractionTiming | null;\n}"
+  },
+  {
+    "name": "FinalizeReport",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface FinalizeReport {\n  /**\n   * Repeated entity ids removed at finalize: a deferring sink's share of\n   * [`MappingStats::deduplicated`](super::report::MappingStats::deduplicated).\n   */\n  duplicates_removed: number;\n  /**\n   * Objects synthesized at finalize under `on_missing_endpoint: Create`, for deferred\n   * endpoints that turned out not to exist.\n   */\n  objects_created: number;\n  /**\n   * Relations written against a [`Resolution::Deferred`] endpoint that resolved to a real\n   * entity at finalize.\n   */\n  resolved_relations: number;\n  /**\n   * Relations whose deferred endpoint did not resolve. An eager sink counts these per mapping\n   * as [`DropReason::UnresolvedEndpoint`](super::report::DropReason::UnresolvedEndpoint).\n   */\n  unresolved_endpoints: number;\n}"
   },
   {
     "name": "FitnessResult",
@@ -628,6 +859,13 @@
     "entry": "@r4pm/components",
     "file": "src/inputs/FrequencyPicker.tsx",
     "code": "export interface FrequencyPickerProps {\n  items: FreqItem[] | Record<string, number>;\n  value: Set<string>;\n  onChange: (next: Set<string>) => void;\n  mode?: \"multi\" | \"single\";\n  searchable?: boolean;\n  showBars?: boolean;\n  /** Show the draggable top-N cutoff rail. Turn off when items have no meaningful frequency. */\n  showCutoff?: boolean;\n  /** Show the per-row count number. Turn off for count-less items (name-only entities). */\n  showCounts?: boolean;\n  /** Row order. \"count\" (default) sorts by frequency desc; \"name\" sorts alphabetically -- use the\n   *  latter for count-less items, where a frequency order (and the cutoff rail) is meaningless. */\n  sort?: \"count\" | \"name\";\n  /** Scope passed to the shared colorOf resolver (e.g. \"activity\", \"objectType\"). */\n  scope?: string;\n  /** Override the color resolver; defaults to the shared ViewerConfig colorOf. */\n  colorOf?: ColorResolver;\n  emptyText?: string;\n  /** Focus the search box on mount (only when searchable). Off by default so embedded pickers\n   *  (e.g. inside a settings card) do not steal focus. */\n  autoFocus?: boolean;\n}"
+  },
+  {
+    "name": "GapDistribution",
+    "kind": "interface",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/variant-time-profile-data.ts",
+    "code": "/** The time between a step and its direct predecessor, and how it relates to the time before. */\nexport interface GapDistribution {\n  /** Cases per bin of the time since the predecessor. */\n  histogram: number[];\n  /** Cases with a time since the predecessor above `histogram_top_ms`. */\n  above: number;\n  /** `histogram` in `histogram_fine_bins` bins. */\n  histogram_fine?: number[];\n  /** Cases per unit of `case_unit_ms` of the time since the predecessor. */\n  units?: UnitCounts;\n  p25_ms: number;\n  median_ms: number;\n  p75_ms: number;\n  /** Expected cases per bin of the time since case start if this step's duration were independent\n   *  of the time until the predecessor (the convolution of both distributions). */\n  reference: number[];\n  /** Expected cases of `reference` above `histogram_top_ms`. */\n  reference_above: number;\n  /** `reference` in `histogram_fine_bins` bins. */\n  reference_fine?: number[];\n  /** The reference per unit of `case_unit_ms`, convolved from the unit counts of the\n   *  predecessor's elapsed time and of `units`, for the view without bins. */\n  reference_units?: UnitExpected;\n  /** Spearman rank correlation between the elapsed time at the predecessor and this duration. */\n  spearman?: number | null;\n  /** Interquartile range of the actual elapsed time over that of the independent sum. */\n  iqr_ratio?: number | null;\n  /** The actual interquartile range `iqr_ratio` divides, where the distributions come from other\n   *  cases than `steps` (the in-memory loaders' cases may be a sample). Not from the engine, where\n   *  it is the step's own `p75_ms - p25_ms`. */\n  actual_iqr_ms?: number;\n  /** Cases that reach this step before its predecessor (events not in time order). Their time\n   *  since the predecessor counts as 0, so the reference and both measures place them later. */\n  out_of_order?: number;\n}"
   },
   {
     "name": "GraphEdge",
@@ -665,6 +903,13 @@
     "code": "export interface GridRowModel {\n  rowId: string;\n}"
   },
   {
+    "name": "GroupedErrors",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/ValidationBadges.tsx",
+    "code": "export interface GroupedErrors {\n  byNode: Map<string, ValidationError[]>;\n  byMapping: Map<string, ValidationError[]>;\n  global: ValidationError[];\n}"
+  },
+  {
     "name": "HealthFinding",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -686,11 +931,32 @@
     "code": "export type HealthSeverity = \"warning\" | \"info\";"
   },
   {
+    "name": "IdRendering",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type IdRendering = \"raw\" | \"type-prefixed\";"
+  },
+  {
+    "name": "ImportResult",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/blueprint-file.ts",
+    "code": "export type ImportResult =\n  | { ok: true; model: EditorBlueprint; connections?: Record<string, string> }\n  | { ok: false; error: string };"
+  },
+  {
+    "name": "InlineObjectRef",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface InlineObjectRef {\n  object: ObjectEndpoint;\n  /**\n   * Relation qualifier.\n   */\n  qualifier?: ValueExpression | null;\n}"
+  },
+  {
     "name": "InMemoryVariant",
     "kind": "interface",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/variant-time-profile-data.ts",
-    "code": "export interface InMemoryVariant {\n  activities: string[];\n  num_cases: number;\n  steps: StepTimeStats[];\n  /** The cases to list and overlay (may be a sample). */\n  cases: CaseTimeCurve[];\n}"
+    "code": "export interface InMemoryVariant {\n  activities: string[];\n  num_cases: number;\n  steps: StepTimeStats[];\n  /** The cases to list and overlay (may be a sample). The step distributions come from these; without\n   *  any, the chart shows percentile bands instead. */\n  cases: CaseTimeCurve[];\n}"
   },
   {
     "name": "InvolvementCard",
@@ -819,6 +1085,13 @@
     "code": "/** Which objects the host loaded: the first, middle or last to appear, consecutive by start. */\nexport type LifelinesWindow = \"start\" | \"middle\" | \"end\";"
   },
   {
+    "name": "Literal",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type Literal =\n  | boolean\n  | number\n  | string\n  | {\n      /**\n       * The instant.\n       */\n      timestamp: string;\n    };"
+  },
+  {
     "name": "LoadingStateProps",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -896,6 +1169,55 @@
     "code": "export interface LogVariantsProps {\n  /** Distinct trace variants of the log (from `get_log_trace_variants`). */\n  variants: TraceVariants;\n  /** Total number of traces in the log (drives \"% of cases\"). */\n  numTraces: number;\n  /** Total number of events in the log (drives selection aggregates). */\n  numEvents: number;\n  /** Optional callback when a single activity badge is clicked (drill into one\n   *  activity, e.g. send-to-transforms). For the multi-variant checkbox\n   *  selection, use {@link onSelectionChange} instead. */\n  onSelectActivity?: (activity: string) => void;\n  /**\n   * Optional callback emitting a variant-filter intent. The host turns this\n   * into a `FilterVariants` transform ({@link KeepOrRemove} + `variants`); the\n   * viewer only emits the selected variant indices and the requested mode.\n   */\n  onFilterVariants?: (sel: { variantIndices: number[]; mode: \"keep\" | \"exclude\" }) => void;\n  /**\n   * Optional callback fired whenever the checkbox selection changes, reporting\n   * the current selection (independent of any keep/exclude action). Lets the\n   * host react to \"which variants/traces are selected\": cross-highlight,\n   * send-to-transforms, inspect, etc. `traceCount`/`eventCount` are the\n   * aggregates across the selected variants.\n   */\n  onSelectionChange?: (sel: { variantIndices: number[]; traceCount: number; eventCount: number }) => void;\n  /**\n   * Optional initial checkbox selection (variant indices). Seeds the selection\n   * on mount only; the component owns selection state afterwards. Hosts that\n   * persist a selection (e.g. a FilterVariants transform editor) pass it here\n   * and remount via `key` when the underlying log changes.\n   */\n  initialSelectedVariantIndices?: number[];\n}"
   },
   {
+    "name": "Mapping",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface Mapping {\n  /**\n   * Display label, also used to name this mapping in diagnostics.\n   */\n  label?: string | null;\n  /**\n   * The node whose rows this reads.\n   */\n  node: string;\n  /**\n   * What to produce.\n   */\n  target:\n    | {\n        /**\n         * Event attributes.\n         */\n        attributes?: AttributeMapping[];\n        /**\n         * Event type.\n         */\n        event_type:\n          | {\n              /**\n               * Column name.\n               */\n              column: string;\n              type: \"column\";\n            }\n          | {\n              type: \"constant\";\n              /**\n               * The value.\n               */\n              value: string;\n            }\n          | {\n              /**\n               * The template.\n               */\n              template: string;\n              type: \"template\";\n            }\n          | {\n              /**\n               * Parts, tried in order.\n               */\n              parts: ValueExpression[];\n              type: \"coalesce\";\n            };\n        /**\n         * Event id. `None` assigns a UUID, which is not reproducible across runs and cannot\n         * be compiled to a view.\n         *\n         * It is also what coalesces a fan-out: over a join of orders and their items, a `None`\n         * id makes one event per item, an id naming the order one event per order, still related\n         * to every item. The repeated rows count as\n         * [`MappingStats::deduplicated`](super::report::MappingStats::deduplicated) while\n         * `objects` below is emitted for each.\n         */\n        id?: ValueExpression | null;\n        /**\n         * Objects related to this event.\n         */\n        objects?: InlineObjectRef[];\n        /**\n         * When it happened.\n         */\n        timestamp:\n          | {\n              /**\n               * How to read it. `None` means auto-detection.\n               */\n              format?: TimestampFormat | null;\n              /**\n               * Produces one text value from a row.\n               *\n               * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n               * and qualifiers. Every variant propagates absence, so if any input has no\n               * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n               */\n              source:\n                | {\n                    /**\n                     * Column name.\n                     */\n                    column: string;\n                    type: \"column\";\n                  }\n                | {\n                    type: \"constant\";\n                    /**\n                     * The value.\n                     */\n                    value: string;\n                  }\n                | {\n                    /**\n                     * The template.\n                     */\n                    template: string;\n                    type: \"template\";\n                  }\n                | {\n                    /**\n                     * Parts, tried in order.\n                     */\n                    parts: ValueExpression[];\n                    type: \"coalesce\";\n                  };\n              type: \"value\";\n            }\n          | {\n              /**\n               * Where the date comes from, if anywhere.\n               */\n              date?: TimestampPart | null;\n              /**\n               * Where the time comes from, if anywhere.\n               */\n              time?: TimestampPart | null;\n              type: \"components\";\n            };\n        type: \"event\";\n      }\n    | {\n        /**\n         * Object attributes.\n         */\n        attributes?: AttributeMapping[];\n        /**\n         * Produces one text value from a row.\n         *\n         * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n         * and qualifiers. Every variant propagates absence, so if any input has no\n         * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n         */\n        id:\n          | {\n              /**\n               * Column name.\n               */\n              column: string;\n              type: \"column\";\n            }\n          | {\n              type: \"constant\";\n              /**\n               * The value.\n               */\n              value: string;\n            }\n          | {\n              /**\n               * The template.\n               */\n              template: string;\n              type: \"template\";\n            }\n          | {\n              /**\n               * Parts, tried in order.\n               */\n              parts: ValueExpression[];\n              type: \"coalesce\";\n            };\n        /**\n         * Produces one text value from a row.\n         *\n         * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n         * and qualifiers. Every variant propagates absence, so if any input has no\n         * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n         */\n        object_type:\n          | {\n              /**\n               * Column name.\n               */\n              column: string;\n              type: \"column\";\n            }\n          | {\n              type: \"constant\";\n              /**\n               * The value.\n               */\n              value: string;\n            }\n          | {\n              /**\n               * The template.\n               */\n              template: string;\n              type: \"template\";\n            }\n          | {\n              /**\n               * Parts, tried in order.\n               */\n              parts: ValueExpression[];\n              type: \"coalesce\";\n            };\n        /**\n         * When the attribute values below were observed. `None` records them as static\n         * values stamped at the Unix epoch.\n         */\n        timestamp?: TimestampSource | null;\n        type: \"object\";\n      }\n    | {\n        event: EventEndpoint;\n        object: ObjectEndpoint;\n        /**\n         * Relation qualifier.\n         */\n        qualifier?: ValueExpression | null;\n        type: \"e2o\";\n      }\n    | {\n        /**\n         * Relation qualifier.\n         */\n        qualifier?: ValueExpression | null;\n        source: ObjectEndpoint;\n        target: ObjectEndpoint;\n        type: \"o2o\";\n      };\n  /**\n   * Only rows satisfying this produce anything. `None` accepts every row.\n   */\n  when?: Predicate | null;\n}"
+  },
+  {
+    "name": "MappingCategory",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/node-summary.ts",
+    "code": "/** The four visual families a mapping node can belong to. */\nexport type MappingCategory = \"event\" | \"object\" | \"relation\";"
+  },
+  {
+    "name": "MappingEntry",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type MappingEntry =\n  | {\n      /**\n       * Display label, also used to name this mapping in diagnostics.\n       */\n      label?: string | null;\n      /**\n       * The node whose rows this reads.\n       */\n      node: string;\n      /**\n       * What to produce.\n       */\n      target:\n        | {\n            /**\n             * Event attributes.\n             */\n            attributes?: AttributeMapping[];\n            /**\n             * Event type.\n             */\n            event_type:\n              | {\n                  /**\n                   * Column name.\n                   */\n                  column: string;\n                  type: \"column\";\n                }\n              | {\n                  type: \"constant\";\n                  /**\n                   * The value.\n                   */\n                  value: string;\n                }\n              | {\n                  /**\n                   * The template.\n                   */\n                  template: string;\n                  type: \"template\";\n                }\n              | {\n                  /**\n                   * Parts, tried in order.\n                   */\n                  parts: ValueExpression[];\n                  type: \"coalesce\";\n                };\n            /**\n             * Event id. `None` assigns a UUID, which is not reproducible across runs and cannot\n             * be compiled to a view.\n             *\n             * It is also what coalesces a fan-out: over a join of orders and their items, a `None`\n             * id makes one event per item, an id naming the order one event per order, still related\n             * to every item. The repeated rows count as\n             * [`MappingStats::deduplicated`](super::report::MappingStats::deduplicated) while\n             * `objects` below is emitted for each.\n             */\n            id?: ValueExpression | null;\n            /**\n             * Objects related to this event.\n             */\n            objects?: InlineObjectRef[];\n            /**\n             * When it happened.\n             */\n            timestamp:\n              | {\n                  /**\n                   * How to read it. `None` means auto-detection.\n                   */\n                  format?: TimestampFormat | null;\n                  /**\n                   * Produces one text value from a row.\n                   *\n                   * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n                   * and qualifiers. Every variant propagates absence, so if any input has no\n                   * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n                   */\n                  source:\n                    | {\n                        /**\n                         * Column name.\n                         */\n                        column: string;\n                        type: \"column\";\n                      }\n                    | {\n                        type: \"constant\";\n                        /**\n                         * The value.\n                         */\n                        value: string;\n                      }\n                    | {\n                        /**\n                         * The template.\n                         */\n                        template: string;\n                        type: \"template\";\n                      }\n                    | {\n                        /**\n                         * Parts, tried in order.\n                         */\n                        parts: ValueExpression[];\n                        type: \"coalesce\";\n                      };\n                  type: \"value\";\n                }\n              | {\n                  /**\n                   * Where the date comes from, if anywhere.\n                   */\n                  date?: TimestampPart | null;\n                  /**\n                   * Where the time comes from, if anywhere.\n                   */\n                  time?: TimestampPart | null;\n                  type: \"components\";\n                };\n            type: \"event\";\n          }\n        | {\n            /**\n             * Object attributes.\n             */\n            attributes?: AttributeMapping[];\n            /**\n             * Produces one text value from a row.\n             *\n             * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n             * and qualifiers. Every variant propagates absence, so if any input has no\n             * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n             */\n            id:\n              | {\n                  /**\n                   * Column name.\n                   */\n                  column: string;\n                  type: \"column\";\n                }\n              | {\n                  type: \"constant\";\n                  /**\n                   * The value.\n                   */\n                  value: string;\n                }\n              | {\n                  /**\n                   * The template.\n                   */\n                  template: string;\n                  type: \"template\";\n                }\n              | {\n                  /**\n                   * Parts, tried in order.\n                   */\n                  parts: ValueExpression[];\n                  type: \"coalesce\";\n                };\n            /**\n             * Produces one text value from a row.\n             *\n             * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n             * and qualifiers. Every variant propagates absence, so if any input has no\n             * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n             */\n            object_type:\n              | {\n                  /**\n                   * Column name.\n                   */\n                  column: string;\n                  type: \"column\";\n                }\n              | {\n                  type: \"constant\";\n                  /**\n                   * The value.\n                   */\n                  value: string;\n                }\n              | {\n                  /**\n                   * The template.\n                   */\n                  template: string;\n                  type: \"template\";\n                }\n              | {\n                  /**\n                   * Parts, tried in order.\n                   */\n                  parts: ValueExpression[];\n                  type: \"coalesce\";\n                };\n            /**\n             * When the attribute values below were observed. `None` records them as static\n             * values stamped at the Unix epoch.\n             */\n            timestamp?: TimestampSource | null;\n            type: \"object\";\n          }\n        | {\n            event: EventEndpoint;\n            object: ObjectEndpoint;\n            /**\n             * Relation qualifier.\n             */\n            qualifier?: ValueExpression | null;\n            type: \"e2o\";\n          }\n        | {\n            /**\n             * Relation qualifier.\n             */\n            qualifier?: ValueExpression | null;\n            source: ObjectEndpoint;\n            target: ObjectEndpoint;\n            type: \"o2o\";\n          };\n      /**\n       * Only rows satisfying this produce anything. `None` accepts every row.\n       */\n      when?: Predicate | null;\n      type: \"single\";\n    }\n  | {\n      /**\n       * Mappings, in priority order.\n       */\n      mappings: Mapping[];\n      type: \"ordered\";\n    };"
+  },
+  {
+    "name": "MappingNodeData",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/nodes/types.ts",
+    "code": "/** ReactFlow node `data` for a mapping node. */\nexport interface MappingNodeData {\n  mapping: EditorMapping;\n  errorCount?: number;\n  /** False when the mapping's `node` names nothing in the graph -- drives the \"no source\n   *  connected\" warning, exactly as OCPQ's ExtractorNode did. */\n  hasSource?: boolean;\n  [key: string]: unknown;\n}"
+  },
+  {
+    "name": "MappingRef",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface MappingRef {\n  /**\n   * What this mapping produces, derived from its target: `event \"appoint officer\"`,\n   * `event -> object relation`, and so on. Present whether or not a `label` was typed.\n   */\n  describes: string;\n  /**\n   * Position in the desugared, flattened mapping list this run executed.\n   */\n  index: number;\n  /**\n   * The mapping's own label, if it has one.\n   */\n  label?: string | null;\n  /**\n   * The JSON path of the authored entry this mapping came from (see `desugar_with_paths`), so\n   * a diagnostic points at what the author wrote rather than a position in the flattened\n   * list.\n   */\n  path: string;\n}"
+  },
+  {
+    "name": "MappingSeed",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/node-draft.ts",
+    "code": "/** What a new mapping off this node should start out saying it produces -- suggestions written into an editable field, never enforced. */\nexport interface MappingSeed {\n  typeName?: string;\n  /** Id-ish columns, best first; a list because a relation needs two different ids. */\n  idColumns?: string[];\n  timestampColumn?: string;\n  /** A column naming what happened, when the table has one, instead of the table's name as a constant. */\n  activityColumn?: string;\n}"
+  },
+  {
+    "name": "MappingStats",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface MappingStats {\n  /**\n   * Rows that tried to create an entity the sink already had. Not a loss: an object mapping\n   * at event grain names the same object on every row by design. See\n   * [`DuplicateObjectPolicy::Error`](super::blueprint::DuplicateObjectPolicy::Error) for what\n   * turns a repeat into a loss instead.\n   *\n   * One increment per row whose entity-creating call found the entity already present, across\n   * mappings, since the sink is what answers.\n   *\n   * Resolving a relation endpoint is never counted, so an `E2O`/`O2O` mapping reports zero\n   * however often its rows repeat an id: finding an existing endpoint is the normal successful\n   * case. A blueprint that wants its inline references' repeats counted can name the objects\n   * with their own [`Target::Object`](super::blueprint::Target::Object) mapping.\n   */\n  deduplicated: number;\n  /**\n   * Rows dropped, by reason. A row that matches several reasons at once (rare) is counted\n   * once, under the first one detected.\n   */\n  dropped: {\n    [k: string]: number;\n  };\n  /**\n   * Entities or relations this mapping handed to the sink, which is not the same as\n   * \"survived the run\" for a sink that defers resolution.\n   *\n   * An eager sink refuses a dangling relation at the call site, so it lands in\n   * [`DropReason::UnresolvedEndpoint`] and never here. A deferring sink writes it, counts it\n   * here, and deletes it at [`finalize`](super::sink::ExtractionSink::finalize), reporting it\n   * in [`FinalizeReport::unresolved_endpoints`](super::sink::FinalizeReport) instead. To count\n   * what a run produced, subtract `ExtractionReport::finalize.unresolved_endpoints` from the\n   * total.\n   */\n  entities_emitted: number;\n  mapping: MappingRef;\n  /**\n   * Rows the mapping's node produced, before `when` was applied.\n   */\n  rows_read: number;\n  /**\n   * Attribute values that would not convert to their attribute's declared type, stored as\n   * `Null`. Not a dropped row: the entity was written, with one of its attributes empty.\n   */\n  uncoercible_attributes?: number;\n}"
+  },
+  {
     "name": "Marking",
     "kind": "type",
     "entry": "@r4pm/components/petri",
@@ -915,6 +1237,13 @@
     "entry": "@r4pm/components",
     "file": "src/kit/index.tsx",
     "code": "/** A row of {@link Metric}s. */\nexport interface MetricRowProps {\n  children: ReactNode;\n}"
+  },
+  {
+    "name": "MissingEndpointPolicy",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type MissingEndpointPolicy = \"drop\" | \"create\" | \"error\";"
   },
   {
     "name": "ModelLayout",
@@ -957,6 +1286,41 @@
     "entry": "@r4pm/components",
     "file": "src/animation/PetriNetAnimation.tsx",
     "code": "export interface NetReplay {\n  journeys: { firings: NetFiring[]; log_moves: [string, number][] }[];\n  total: number;\n  unaligned: number;\n  min_ms: number;\n  max_ms: number;\n}"
+  },
+  {
+    "name": "Node",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface Node {\n  /**\n   * Unique id, referenced by other nodes and by mappings.\n   */\n  id: string;\n  /**\n   * Display label. No semantic role.\n   */\n  label?: string | null;\n  /**\n   * The operation.\n   */\n  op:\n    | {\n        /**\n         * Source id, resolved to a connection at execution time.\n         */\n        source_id: string;\n        /**\n         * Table name.\n         */\n        table: string;\n        type: \"source\";\n      }\n    | {\n        /**\n         * The condition.\n         */\n        condition: Predicate;\n        /**\n         * Input node id.\n         */\n        input: string;\n        type: \"filter\";\n      }\n    | {\n        /**\n         * Left input node id.\n         */\n        left: string;\n        /**\n         * Column pairs, as `(left column, right column)`.\n         */\n        on: [string, string][];\n        /**\n         * Right input node id.\n         */\n        right: string;\n        type: \"join\";\n      }\n    | {\n        /**\n         * Input node ids.\n         */\n        inputs: string[];\n        type: \"union\";\n      };\n}"
+  },
+  {
+    "name": "NodeDialogProps",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/NodeDialog.tsx",
+    "code": "export interface NodeDialogProps {\n  request: NodeDialogRequest;\n  /** Initial kind, when editing. */\n  initialKind: DraftKind;\n  /** Initial mapping entry, when editing a mapping. */\n  initialEntry?: MappingEntry;\n  /** Initial op, when editing a transform node. */\n  initialOp?: NodeOp;\n  /** Node whose resolved schema drives every column picker in the form: the node being read. */\n  schemaNodeId: string;\n  /** New mappings start pre-filled from the table they read: its name as the type, its id-ish\n   *  column as the id. */\n  seed?: MappingSeed;\n  onCancel: () => void;\n  onConfirmMapping: (kind: DraftKind, entry: MappingEntry) => void;\n  onConfirmTransform: (kind: DraftKind, op: NodeOp) => void;\n}"
+  },
+  {
+    "name": "NodeDialogRequest",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/NodeDialog.tsx",
+    "code": "/** What the dialog is working on. `create` wires the result to `sourceNodeId`; the two `edit`\n *  modes load an existing node/mapping and can still switch its kind. */\nexport type NodeDialogRequest =\n  | { mode: \"create\"; sourceNodeId: string }\n  | { mode: \"edit-node\"; nodeId: string }\n  | { mode: \"edit-mapping\"; mappingId: string }\n  /** A Source has no kind to choose and no input to read, so it gets the dialog without the card\n   *  grid rather than a separate side panel. */\n  | { mode: \"edit-source\"; nodeId: string };"
+  },
+  {
+    "name": "NodeKind",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/nodes/NodeShell.tsx",
+    "code": "/** Every visual family a blueprint node can belong to. Row-producing kinds (`source`, `filter`,\n *  `join`, `union`) get a `+` affordance; mapping kinds are leaves and do not. */\nexport type NodeKind = \"source\" | \"filter\" | \"join\" | \"union\" | \"event\" | \"object\" | \"relation\";"
+  },
+  {
+    "name": "NodeOp",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type NodeOp =\n  | {\n      /**\n       * Source id, resolved to a connection at execution time.\n       */\n      source_id: string;\n      /**\n       * Table name.\n       */\n      table: string;\n      type: \"source\";\n    }\n  | {\n      /**\n       * The condition.\n       */\n      condition: Predicate;\n      /**\n       * Input node id.\n       */\n      input: string;\n      type: \"filter\";\n    }\n  | {\n      /**\n       * Left input node id.\n       */\n      left: string;\n      /**\n       * Column pairs, as `(left column, right column)`.\n       */\n      on: [string, string][];\n      /**\n       * Right input node id.\n       */\n      right: string;\n      type: \"join\";\n    }\n  | {\n      /**\n       * Input node ids.\n       */\n      inputs: string[];\n      type: \"union\";\n    };"
   },
   {
     "name": "NumberOfTracesAndEvents",
@@ -1006,6 +1370,13 @@
     "entry": "@r4pm/components",
     "file": "src/shared/ObjectCentricSequence.tsx",
     "code": "export interface ObjectCentricSequenceProps {\n  steps: OcSequenceStep[];\n  /** Object type -> color (hex). Defaults to the ambient `ViewerConfig` colorOf\n   *  (scope \"objectType\"), falling back to a stable hashed palette. */\n  colorOf?: (objectType: string) => string;\n  /** Activity name -> chevron-chip color. Defaults to the ambient `ViewerConfig` colorOf\n   *  (scope \"activity\"), falling back to a stable hashed palette. */\n  activityColorOf?: (activity: string) => string;\n  /** Render a single object chip instead of the default colored pill. */\n  renderObject?: (obj: OcSequenceObject, color: string) => ReactNode;\n  /** Show the object-type legend above the sequence. Default true. */\n  showLegend?: boolean;\n  /** Shown when there are no steps yet. */\n  emptyLabel?: ReactNode;\n}"
+  },
+  {
+    "name": "ObjectEndpoint",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface ObjectEndpoint {\n  /**\n   * Produces one text value from a row.\n   *\n   * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n   * and qualifiers. Every variant propagates absence, so if any input has no\n   * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n   */\n  id:\n    | {\n        /**\n         * Column name.\n         */\n        column: string;\n        type: \"column\";\n      }\n    | {\n        type: \"constant\";\n        /**\n         * The value.\n         */\n        value: string;\n      }\n    | {\n        /**\n         * The template.\n         */\n        template: string;\n        type: \"template\";\n      }\n    | {\n        /**\n         * Parts, tried in order.\n         */\n        parts: ValueExpression[];\n        type: \"coalesce\";\n      };\n  /**\n   * The object's type. Required under [`IdRendering::TypePrefixed`] and under\n   * [`MissingEndpointPolicy::Create`].\n   */\n  object_type?: ValueExpression | null;\n  /**\n   * Split the id cell into several ids, producing one relation per part.\n   */\n  split?: SplitSpec | null;\n}"
   },
   {
     "name": "ObjectLane",
@@ -1104,6 +1475,13 @@
     "entry": "@r4pm/components",
     "file": "src/attribute-value-stats.tsx",
     "code": "/** Mirrors the backend `OcelAttributeStats` (structurally assignable from the generated type). */\nexport type OcelAttributeStats =\n  | ({ kind: \"Float\" } & NumericFields)\n  | ({ kind: \"Integer\" } & NumericFields)\n  | { kind: \"Str\"; top_values: AttrValueCount[]; distinct: number; count: number; null_count: number }\n  | { kind: \"Bool\"; true_count: number; false_count: number; null_count: number }\n  | {\n      kind: \"Time\";\n      min: string;\n      max: string;\n      hist_bin_edges_ms: number[];\n      hist_counts: number[];\n      count: number;\n      null_count: number;\n    }\n  | { kind: \"Empty\" };"
+  },
+  {
+    "name": "OCELAttributeType",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type OCELAttributeType = \"String\" | \"Time\" | \"Integer\" | \"Float\" | \"Boolean\" | \"Null\";"
   },
   {
     "name": "OcelDfPerformance",
@@ -1386,6 +1764,13 @@
     "code": "/** From `from_ms` on, until the next change, a time zone is `offset_minutes` ahead of UTC. */\nexport interface OffsetChange {\n  from_ms: number;\n  offset_minutes: number;\n}"
   },
   {
+    "name": "Operand",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type Operand =\n  | {\n      /**\n       * Column name.\n       */\n      column: string;\n      type: \"column\";\n    }\n  | {\n      type: \"literal\";\n      /**\n       * The literal.\n       */\n      value:\n        | boolean\n        | number\n        | string\n        | {\n            /**\n             * The instant.\n             */\n            timestamp: string;\n          };\n    };"
+  },
+  {
     "name": "OperatorData",
     "kind": "type",
     "entry": "@r4pm/components/process-tree",
@@ -1610,6 +1995,20 @@
     "code": "/** Escaping-edges precision: where the model allows behavior the log never shows. */\nexport interface PrecisionSummary {\n  precision: number;\n  weighted_available: number;\n  weighted_escaping: number;\n  num_states: number;\n  search_limit_reached: boolean;\n  by_activity: EscapingActivity[];\n  top_edges: EscapingEdgeSummary[];\n}"
   },
   {
+    "name": "Predicate",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type Predicate =\n  | {\n      /**\n       * Conditions.\n       */\n      conditions: Predicate[];\n      type: \"and\";\n    }\n  | {\n      /**\n       * Conditions.\n       */\n      conditions: Predicate[];\n      type: \"or\";\n    }\n  | {\n      /**\n       * The negated condition.\n       */\n      condition: Predicate;\n      type: \"not\";\n    }\n  | {\n      /**\n       * Left side.\n       */\n      left:\n        | {\n            /**\n             * Column name.\n             */\n            column: string;\n            type: \"column\";\n          }\n        | {\n            type: \"literal\";\n            /**\n             * The literal.\n             */\n            value:\n              | boolean\n              | number\n              | string\n              | {\n                  /**\n                   * The instant.\n                   */\n                  timestamp: string;\n                };\n          };\n      /**\n       * Operator.\n       */\n      op: \"eq\" | \"ne\" | \"lt\" | \"le\" | \"gt\" | \"ge\";\n      /**\n       * Right side.\n       */\n      right:\n        | {\n            /**\n             * Column name.\n             */\n            column: string;\n            type: \"column\";\n          }\n        | {\n            type: \"literal\";\n            /**\n             * The literal.\n             */\n            value:\n              | boolean\n              | number\n              | string\n              | {\n                  /**\n                   * The instant.\n                   */\n                  timestamp: string;\n                };\n          };\n      type: \"compare\";\n    }\n  | {\n      /**\n       * Column name.\n       */\n      column: string;\n      type: \"is-null\";\n    }\n  | {\n      /**\n       * Column name.\n       */\n      column: string;\n      type: \"is-empty\";\n    }\n  | {\n      /**\n       * Column name.\n       */\n      column: string;\n      /**\n       * Regular expression.\n       */\n      regex: string;\n      type: \"matches\";\n    }\n  | {\n      /**\n       * Column name.\n       */\n      column: string;\n      type: \"in\";\n      /**\n       * Accepted values.\n       */\n      values: Literal[];\n    };"
+  },
+  {
+    "name": "PredicateEditorProps",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/PredicateEditor.tsx",
+    "code": "export interface PredicateEditorProps {\n  value: Predicate | null;\n  onChange: (next: Predicate | null) => void;\n  /** Node whose resolved schema drives every column picker in this tree. */\n  nodeId: string;\n  /** `Mapping.when` is optional (null accepts every row); `Filter.condition` is always present. */\n  allowEmpty?: boolean;\n}"
+  },
+  {
     "name": "PrefixNode",
     "kind": "interface",
     "entry": "@r4pm/components/charts",
@@ -1636,6 +2035,20 @@
     "entry": "@r4pm/components/charts",
     "file": "src/charts/prefix-tree.tsx",
     "code": "export interface PrefixTreeViewProps extends ViewerProps<PrefixTree> {\n  controls?: PrefixTreeControls;\n  /** When given, a slider sets the smallest share of cases a shown prefix needs. */\n  onControlsChange?: (next: PrefixTreeControls) => void;\n}"
+  },
+  {
+    "name": "Probe",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface Probe {\n  /**\n   * What it guards.\n   */\n  kind:\n    | \"AmbiguousObjectIdentity\"\n    | \"AmbiguousEventIdentity\"\n    | \"AmbiguousStaticObjectAttributes\"\n    | {\n        StaleTypeDomain: {\n          /**\n           * The column the domain came from.\n           */\n          column: string;\n        };\n      };\n  /**\n   * The mapping this is about, or `None` for a whole-log check.\n   */\n  mapping?: MappingRef | null;\n  /**\n   * The check itself, as a `SELECT` returning zero rows when the guard holds.\n   */\n  sql: string;\n}"
+  },
+  {
+    "name": "ProbeKind",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type ProbeKind =\n  | \"AmbiguousObjectIdentity\"\n  | \"AmbiguousEventIdentity\"\n  | \"AmbiguousStaticObjectAttributes\"\n  | {\n      StaleTypeDomain: {\n        /**\n         * The column the domain came from.\n         */\n        column: string;\n      };\n    };"
   },
   {
     "name": "ProcessMapAnimationData",
@@ -1706,6 +2119,13 @@
     "entry": "@r4pm/components",
     "file": "src/feedback/JobProgress.tsx",
     "code": "/** Units by stage name. A stage `<prefix>: <name>` uses the unit of `<name>`. */\nexport type ProgressUnits = Record<string, ProgressUnit>;"
+  },
+  {
+    "name": "ProviderError",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type ProviderError =\n  | {\n      UnknownTable: {\n        /**\n         * The table name.\n         */\n        table: string;\n      };\n    }\n  | {\n      UnknownColumn: {\n        /**\n         * The column name.\n         */\n        column: string;\n        /**\n         * The table name.\n         */\n        table: string;\n      };\n    }\n  | \"QueryUnsupported\"\n  | {\n      Backend: {\n        /**\n         * The backend's error message.\n         */\n        message: string;\n        /**\n         * The table being read when the failure happened.\n         */\n        table: string;\n      };\n    };"
   },
   {
     "name": "RampLegendProps",
@@ -1783,6 +2203,13 @@
     "entry": "@r4pm/components",
     "file": "src/reflow/ReflowView.tsx",
     "code": "export interface ReflowViewProps extends ViewerProps<ReflowSummary> {\n  /** Without them the toolbar shows no settings. */\n  controls?: ReflowControls;\n  onControlsChange?: (next: ReflowControls) => void;\n  /** Toolbar actions at the end, e.g., making the flow log. */\n  toolbarEnd?: ReactNode;\n  /** The flowing cells of the search result, as `activity\\nobjectType` keys. With\n   *  `onControlsChange`, cells can be moved in and out of the flow layer, and the cells that\n   *  differ from these are marked. */\n  searchFlow?: string[];\n}"
+  },
+  {
+    "name": "RejectReason",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type RejectReason =\n  | {\n      SynthesizedId: {\n        /**\n         * The absent field.\n         */\n        field: string;\n      };\n    }\n  | {\n      DynamicTypeName: {\n        /**\n         * Why no domain was available.\n         */\n        detail: string;\n        /**\n         * The position whose type is dynamic.\n         */\n        field: string;\n      };\n    }\n  | {\n      TypeDomainTooLarge: {\n        /**\n         * The cap.\n         */\n        cap: number;\n        /**\n         * The column the domain came from.\n         */\n        column: string;\n        /**\n         * How many values it has.\n         */\n        size: number;\n      };\n    }\n  | {\n      ReservedTypeName: {\n        /**\n         * The offending type name.\n         */\n        name: string;\n      };\n    }\n  | {\n      UnknownNode: {\n        /**\n         * The node id.\n         */\n        node: string;\n      };\n    }\n  | {\n      UnresolvedNodeSchema: {\n        /**\n         * The node id.\n         */\n        node: string;\n      };\n    }\n  | {\n      NodeCycle: {\n        /**\n         * A node id taking part in the cycle.\n         */\n        node: string;\n      };\n    }\n  | {\n      EmptyProjection: {\n        /**\n         * The node id.\n         */\n        node: string;\n      };\n    }\n  | {\n      EmptyUnion: {\n        /**\n         * The node id.\n         */\n        node: string;\n      };\n    }\n  | {\n      UnknownColumn: {\n        /**\n         * The column name.\n         */\n        column: string;\n        /**\n         * Which position referenced it.\n         */\n        field: string;\n      };\n    }\n  | {\n      UndeclaredColumnKind: {\n        /**\n         * The catalog's own type string.\n         */\n        col_type: string;\n        /**\n         * The column name.\n         */\n        column: string;\n        /**\n         * Which position referenced it.\n         */\n        field: string;\n      };\n    }\n  | {\n      UnstableIdentityRendering: {\n        /**\n         * The catalog's own type string.\n         */\n        col_type: string;\n        /**\n         * The column name.\n         */\n        column: string;\n        /**\n         * Which position referenced it.\n         */\n        field: string;\n      };\n    }\n  | {\n      UnstableDisplayRendering: {\n        /**\n         * The catalog's own type string.\n         */\n        col_type: string;\n        /**\n         * The column name.\n         */\n        column: string;\n        /**\n         * Which position referenced it.\n         */\n        field: string;\n      };\n    }\n  | {\n      ResidualTimestamp: {\n        /**\n         * What about it is residual.\n         */\n        detail: string;\n      };\n    }\n  | {\n      UndecidableJoinKey: {\n        /**\n         * The catalog's own type string.\n         */\n        col_type: string;\n        /**\n         * The column name.\n         */\n        column: string;\n        /**\n         * The join node's id.\n         */\n        node: string;\n        /**\n         * Which side the column is on.\n         */\n        side: string;\n      };\n    }\n  | {\n      InvalidRegex: {\n        /**\n         * The compiler's message.\n         */\n        message: string;\n        /**\n         * The pattern.\n         */\n        pattern: string;\n      };\n    }\n  | {\n      InvalidTemplate: {\n        /**\n         * What is wrong with it.\n         */\n        reason: string;\n        /**\n         * The template text.\n         */\n        template: string;\n      };\n    }\n  | {\n      AttributeCoercion: {\n        /**\n         * The attribute name.\n         */\n        attribute: string;\n        /**\n         * The catalog's own type string.\n         */\n        col_type: string;\n        /**\n         * The source column.\n         */\n        column: string;\n        /**\n         * The declared OCEL attribute type.\n         */\n        declared: string;\n      };\n    }\n  | {\n      DynamicTypeAttributeConflict: {\n        /**\n         * The attribute name.\n         */\n        attribute: string;\n      };\n    }\n  | {\n      ViewCycle: {\n        /**\n         * The relation's name.\n         */\n        view: string;\n      };\n    }\n  | {\n      Invalid: {\n        /**\n         * The rendered validation error.\n         */\n        detail: string;\n      };\n    };"
   },
   {
     "name": "ResolvedMove",
@@ -1876,6 +2303,13 @@
     "code": "/** One fired step of a simulation trace. */\nexport interface SimTraceStep {\n  transitionId: string;\n  /** Transition label; null for a silent (tau) transition. */\n  label: string | null;\n}"
   },
   {
+    "name": "SinkError",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type SinkError =\n  | {\n      DuplicateEvent: {\n        /**\n         * The repeated id.\n         */\n        id: string;\n      };\n    }\n  | {\n      DuplicateObject: {\n        /**\n         * The repeated id.\n         */\n        id: string;\n      };\n    }\n  | {\n      IdTypeCollision: {\n        /**\n         * The contested id.\n         */\n        id: string;\n      };\n    }\n  | {\n      UnknownType: {\n        /**\n         * `\"event\"` or `\"object\"`.\n         */\n        kind: string;\n        /**\n         * The undeclared type name.\n         */\n        name: string;\n      };\n    }\n  | \"InvalidRef\"\n  | {\n      Backend: string;\n    };"
+  },
+  {
     "name": "Size",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -1902,6 +2336,27 @@
     "entry": "@r4pm/components/charts",
     "file": "src/charts/performance-spectrum.tsx",
     "code": "export interface SpectrumSegment {\n  from: string;\n  to: string;\n  count: number;\n  lines: [number, number][];\n  quartiles: [number, number, number];\n}"
+  },
+  {
+    "name": "SplitKind",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type SplitKind =\n  | {\n      /**\n       * The separator.\n       */\n      delimiter: string;\n      type: \"delimiter\";\n    }\n  | {\n      /**\n       * The pattern.\n       */\n      pattern: string;\n      type: \"regex\";\n    };"
+  },
+  {
+    "name": "SplitSpec",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface SplitSpec {\n  /**\n   * The splitting rule.\n   */\n  kind:\n    | {\n        /**\n         * The separator.\n         */\n        delimiter: string;\n        type: \"delimiter\";\n      }\n    | {\n        /**\n         * The pattern.\n         */\n        pattern: string;\n        type: \"regex\";\n      };\n  /**\n   * Trim surrounding whitespace from each part.\n   */\n  trim: boolean;\n}"
+  },
+  {
+    "name": "SqlDialect",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type SqlDialect = \"DuckDb\" | \"Postgres\";"
   },
   {
     "name": "StatCardsProps",
@@ -1939,11 +2394,25 @@
     "code": "export type StatTone = \"good\" | \"bad\" | \"warn\" | \"neutral\";"
   },
   {
+    "name": "StepDistribution",
+    "kind": "interface",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/variant-time-profile-data.ts",
+    "code": "/** Histograms at one step. All share the profile's `histogram_bins` equal bins over\n *  `[0, histogram_top_ms]`. */\nexport interface StepDistribution {\n  /** Cases per bin of the time since case start. */\n  elapsed: number[];\n  /** Cases above `histogram_top_ms`. */\n  elapsed_above: number;\n  /** `elapsed` in `histogram_fine_bins` bins, for the kernel density curve. */\n  elapsed_fine?: number[];\n  /** Cases per unit of `case_unit_ms` of the time since case start, for the view without bins. */\n  elapsed_units?: UnitCounts;\n  /** Time since the predecessor. Null at the first step. */\n  gap?: GapDistribution | null;\n}"
+  },
+  {
     "name": "StepTimeStats",
     "kind": "interface",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/variant-time-profile-data.ts",
     "code": "export interface StepTimeStats {\n  min_ms: number;\n  p10_ms: number;\n  p25_ms: number;\n  median_ms: number;\n  p75_ms: number;\n  p90_ms: number;\n  max_ms: number;\n  mean_ms: number;\n}"
+  },
+  {
+    "name": "SummaryLine",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/node-summary.ts",
+    "code": "export interface SummaryLine {\n  label: string;\n  value: string;\n}"
   },
   {
     "name": "SupportCtx",
@@ -1988,6 +2457,41 @@
     "code": "export interface TablePagerProps {\n  /** The current page, from 0. */\n  page: number;\n  pageSize: number;\n  /** Rows over all pages. */\n  total: number;\n  onPageChange: (page: number) => void;\n  /** With `onPageSizeChange`, a menu offers these page sizes. */\n  pageSizes?: readonly number[];\n  onPageSizeChange?: (pageSize: number) => void;\n}"
   },
   {
+    "name": "TablePreview",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface TablePreview {\n  /**\n   * Column names, in the order the rows are aligned to.\n   */\n  columns: string[];\n  /**\n   * Rows, each the same length as `columns`.\n   */\n  rows: (string | null)[][];\n}"
+  },
+  {
+    "name": "TableRef",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/AddTableMenu.tsx",
+    "code": "export interface TableRef {\n  sourceId: string;\n  table: string;\n}"
+  },
+  {
+    "name": "TableSchema",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface TableSchema {\n  /**\n   * Columns, keyed by name.\n   */\n  columns: {\n    [k: string]: ColumnSchema;\n  };\n  /**\n   * Table name.\n   */\n  name: string;\n}"
+  },
+  {
+    "name": "Target",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type Target =\n  | {\n      /**\n       * Event attributes.\n       */\n      attributes?: AttributeMapping[];\n      /**\n       * Event type.\n       */\n      event_type:\n        | {\n            /**\n             * Column name.\n             */\n            column: string;\n            type: \"column\";\n          }\n        | {\n            type: \"constant\";\n            /**\n             * The value.\n             */\n            value: string;\n          }\n        | {\n            /**\n             * The template.\n             */\n            template: string;\n            type: \"template\";\n          }\n        | {\n            /**\n             * Parts, tried in order.\n             */\n            parts: ValueExpression[];\n            type: \"coalesce\";\n          };\n      /**\n       * Event id. `None` assigns a UUID, which is not reproducible across runs and cannot\n       * be compiled to a view.\n       *\n       * It is also what coalesces a fan-out: over a join of orders and their items, a `None`\n       * id makes one event per item, an id naming the order one event per order, still related\n       * to every item. The repeated rows count as\n       * [`MappingStats::deduplicated`](super::report::MappingStats::deduplicated) while\n       * `objects` below is emitted for each.\n       */\n      id?: ValueExpression | null;\n      /**\n       * Objects related to this event.\n       */\n      objects?: InlineObjectRef[];\n      /**\n       * When it happened.\n       */\n      timestamp:\n        | {\n            /**\n             * How to read it. `None` means auto-detection.\n             */\n            format?: TimestampFormat | null;\n            /**\n             * Produces one text value from a row.\n             *\n             * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n             * and qualifiers. Every variant propagates absence, so if any input has no\n             * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n             */\n            source:\n              | {\n                  /**\n                   * Column name.\n                   */\n                  column: string;\n                  type: \"column\";\n                }\n              | {\n                  type: \"constant\";\n                  /**\n                   * The value.\n                   */\n                  value: string;\n                }\n              | {\n                  /**\n                   * The template.\n                   */\n                  template: string;\n                  type: \"template\";\n                }\n              | {\n                  /**\n                   * Parts, tried in order.\n                   */\n                  parts: ValueExpression[];\n                  type: \"coalesce\";\n                };\n            type: \"value\";\n          }\n        | {\n            /**\n             * Where the date comes from, if anywhere.\n             */\n            date?: TimestampPart | null;\n            /**\n             * Where the time comes from, if anywhere.\n             */\n            time?: TimestampPart | null;\n            type: \"components\";\n          };\n      type: \"event\";\n    }\n  | {\n      /**\n       * Object attributes.\n       */\n      attributes?: AttributeMapping[];\n      /**\n       * Produces one text value from a row.\n       *\n       * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n       * and qualifiers. Every variant propagates absence, so if any input has no\n       * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n       */\n      id:\n        | {\n            /**\n             * Column name.\n             */\n            column: string;\n            type: \"column\";\n          }\n        | {\n            type: \"constant\";\n            /**\n             * The value.\n             */\n            value: string;\n          }\n        | {\n            /**\n             * The template.\n             */\n            template: string;\n            type: \"template\";\n          }\n        | {\n            /**\n             * Parts, tried in order.\n             */\n            parts: ValueExpression[];\n            type: \"coalesce\";\n          };\n      /**\n       * Produces one text value from a row.\n       *\n       * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n       * and qualifiers. Every variant propagates absence, so if any input has no\n       * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n       */\n      object_type:\n        | {\n            /**\n             * Column name.\n             */\n            column: string;\n            type: \"column\";\n          }\n        | {\n            type: \"constant\";\n            /**\n             * The value.\n             */\n            value: string;\n          }\n        | {\n            /**\n             * The template.\n             */\n            template: string;\n            type: \"template\";\n          }\n        | {\n            /**\n             * Parts, tried in order.\n             */\n            parts: ValueExpression[];\n            type: \"coalesce\";\n          };\n      /**\n       * When the attribute values below were observed. `None` records them as static\n       * values stamped at the Unix epoch.\n       */\n      timestamp?: TimestampSource | null;\n      type: \"object\";\n    }\n  | {\n      event: EventEndpoint;\n      object: ObjectEndpoint;\n      /**\n       * Relation qualifier.\n       */\n      qualifier?: ValueExpression | null;\n      type: \"e2o\";\n    }\n  | {\n      /**\n       * Relation qualifier.\n       */\n      qualifier?: ValueExpression | null;\n      source: ObjectEndpoint;\n      target: ObjectEndpoint;\n      type: \"o2o\";\n    };"
+  },
+  {
+    "name": "TargetEditorProps",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/TargetEditor.tsx",
+    "code": "export interface TargetEditorProps {\n  value: Target;\n  onChange: (next: Target) => void;\n  /** Node whose resolved schema drives every column picker/autocomplete in this form. */\n  nodeId: string;\n  /** Hide the kind dropdown. Set by `NodeDialog`, where the card grid already picks the kind and\n   *  a second selector for the same choice would be two controls disagreeing about who is in\n   *  charge. */\n  hideKindSelect?: boolean;\n}"
+  },
+  {
     "name": "ThemeColor",
     "kind": "type",
     "entry": "@r4pm/components",
@@ -2000,6 +2504,27 @@
     "entry": "@r4pm/components",
     "file": "src/log-editor/model.ts",
     "code": "export interface TimeConfig {\n  /** RFC3339 start applied to the first (non-manual) event of every case. */\n  start: string;\n  stepSeconds: number;\n}"
+  },
+  {
+    "name": "TimestampFormat",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type TimestampFormat =\n  | {\n      type: \"auto\";\n    }\n  | {\n      /**\n       * The format.\n       */\n      format: string;\n      type: \"format-string\";\n    }\n  | {\n      type: \"unix-seconds\";\n    }\n  | {\n      type: \"unix-millis\";\n    };"
+  },
+  {
+    "name": "TimestampPart",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface TimestampPart {\n  /**\n   * How to read it. `None` means auto-detection.\n   */\n  format?: TimestampFormat | null;\n  /**\n   * Produces one text value from a row.\n   *\n   * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n   * and qualifiers. Every variant propagates absence, so if any input has no\n   * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n   */\n  source:\n    | {\n        /**\n         * Column name.\n         */\n        column: string;\n        type: \"column\";\n      }\n    | {\n        type: \"constant\";\n        /**\n         * The value.\n         */\n        value: string;\n      }\n    | {\n        /**\n         * The template.\n         */\n        template: string;\n        type: \"template\";\n      }\n    | {\n        /**\n         * Parts, tried in order.\n         */\n        parts: ValueExpression[];\n        type: \"coalesce\";\n      };\n}"
+  },
+  {
+    "name": "TimestampSource",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type TimestampSource =\n  | {\n      /**\n       * How to read it. `None` means auto-detection.\n       */\n      format?: TimestampFormat | null;\n      /**\n       * Produces one text value from a row.\n       *\n       * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n       * and qualifiers. Every variant propagates absence, so if any input has no\n       * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n       */\n      source:\n        | {\n            /**\n             * Column name.\n             */\n            column: string;\n            type: \"column\";\n          }\n        | {\n            type: \"constant\";\n            /**\n             * The value.\n             */\n            value: string;\n          }\n        | {\n            /**\n             * The template.\n             */\n            template: string;\n            type: \"template\";\n          }\n        | {\n            /**\n             * Parts, tried in order.\n             */\n            parts: ValueExpression[];\n            type: \"coalesce\";\n          };\n      type: \"value\";\n    }\n  | {\n      /**\n       * Where the date comes from, if anywhere.\n       */\n      date?: TimestampPart | null;\n      /**\n       * Where the time comes from, if anywhere.\n       */\n      time?: TimestampPart | null;\n      type: \"components\";\n    };"
   },
   {
     "name": "TimeZonePickerProps",
@@ -2142,6 +2667,48 @@
     "code": "export interface TypeScopeSelectorProps {\n  items: TypeScopeItem[];\n  /** Currently-visible ids (the graph's `visibleNodeIds`). */\n  value: Set<string>;\n  onChange: (next: Set<string>) => void;\n  /** Optional host action: reset scope to the host's automatic default. */\n  onResetAuto?: () => void;\n  /** Whether the current scope equals the automatic default (labels the trigger). */\n  isAuto?: boolean;\n  /** Shared color resolver so the frequency bars match the graph node colors. */\n  colorOf?: ColorResolver;\n}"
   },
   {
+    "name": "UnitCounts",
+    "kind": "interface",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/variant-time-profile-data.ts",
+    "code": "/** Cases per time unit, for drawing every case without bins: each value snapped to the nearest\n *  multiple of the unit; only the multiples holding cases, ascending. */\nexport interface UnitCounts {\n  /** The multiples of the unit, in ms, at most `histogram_top_ms`. */\n  at_ms: number[];\n  /** Cases at each of `at_ms`. */\n  counts: number[];\n}"
+  },
+  {
+    "name": "UnitExpected",
+    "kind": "interface",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/variant-time-profile-data.ts",
+    "code": "/** Expected cases per time unit: the independence reference of the view without bins. */\nexport interface UnitExpected {\n  /** The multiples of the unit, in ms, at most `histogram_top_ms`. */\n  at_ms: number[];\n  /** Expected cases at each of `at_ms`. */\n  expected: number[];\n}"
+  },
+  {
+    "name": "ValidationError",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type ValidationError =\n  | {\n      /**\n       * The blueprint's version.\n       */\n      found: number;\n      /**\n       * The newest version this build reads.\n       */\n      supported: number;\n      type: \"unsupported-version\";\n    }\n  | {\n      /**\n       * The repeated id.\n       */\n      id: string;\n      type: \"duplicate-node-id\";\n    }\n  | {\n      /**\n       * Who referred to it.\n       */\n      from: string;\n      /**\n       * The missing id.\n       */\n      id: string;\n      type: \"unknown-node-ref\";\n    }\n  | {\n      /**\n       * One node id participating in the cycle.\n       */\n      id: string;\n      type: \"node-cycle\";\n    }\n  | {\n      /**\n       * The source id.\n       */\n      source_id: string;\n      type: \"unknown-source\";\n    }\n  | {\n      /**\n       * The source id.\n       */\n      source_id: string;\n      /**\n       * The table name.\n       */\n      table: string;\n      type: \"unknown-table\";\n    }\n  | {\n      /**\n       * The column name.\n       */\n      column: string;\n      /**\n       * The node whose rows were being read.\n       */\n      node: string;\n      type: \"unknown-column\";\n    }\n  | {\n      /**\n       * Which endpoint.\n       */\n      endpoint: string;\n      /**\n       * Which mapping, by label or index.\n       */\n      mapping: string;\n      type: \"missing-type-for-prefixing\";\n    }\n  | {\n      /**\n       * Which endpoint.\n       */\n      endpoint: string;\n      /**\n       * Which mapping, by label or index.\n       */\n      mapping: string;\n      type: \"missing-type-for-create\";\n    }\n  | {\n      /**\n       * The node id.\n       */\n      node: string;\n      type: \"empty-union\";\n    }\n  | {\n      /**\n       * The compiler's message.\n       */\n      message: string;\n      /**\n       * The pattern.\n       */\n      pattern: string;\n      type: \"invalid-regex\";\n    }\n  | {\n      /**\n       * What is wrong with it.\n       */\n      reason: string;\n      /**\n       * The template text.\n       */\n      template: string;\n      type: \"invalid-template\";\n    }\n  | {\n      /**\n       * The contested output column name.\n       */\n      column: string;\n      /**\n       * The `Join` node.\n       */\n      node: string;\n      type: \"ambiguous-join-column\";\n    }\n  | {\n      /**\n       * That column's declared type, verbatim from the catalog.\n       */\n      col_type: string;\n      /**\n       * The column compared against.\n       */\n      column: string;\n      /**\n       * The kind `col_type` names: `text`, `integer`, `float`, `boolean` or `timestamp`.\n       */\n      expected: string;\n      /**\n       * The literal, as authored.\n       */\n      literal: string;\n      /**\n       * The mapping, by label or authored path, or the `Filter` node, the comparison sits in.\n       */\n      location: string;\n      type: \"uncoercible-literal\";\n    }\n  | {\n      /**\n       * The left operand's declared kind: `text`, `integer`, `float`, `boolean` or `timestamp`.\n       */\n      left_kind: string;\n      /**\n       * The mapping, by label or authored path, or the `Filter` node, the comparison sits in.\n       */\n      location: string;\n      /**\n       * The right operand's declared kind.\n       */\n      right_kind: string;\n      type: \"incomparable-compare\";\n    };"
+  },
+  {
+    "name": "ValueExpression",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export type ValueExpression =\n  | {\n      /**\n       * Column name.\n       */\n      column: string;\n      type: \"column\";\n    }\n  | {\n      type: \"constant\";\n      /**\n       * The value.\n       */\n      value: string;\n    }\n  | {\n      /**\n       * The template.\n       */\n      template: string;\n      type: \"template\";\n    }\n  | {\n      /**\n       * Parts, tried in order.\n       */\n      parts: ValueExpression[];\n      type: \"coalesce\";\n    };"
+  },
+  {
+    "name": "ValueExpressionEditorProps",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/edit/ValueExpressionEditor.tsx",
+    "code": "export interface ValueExpressionEditorProps {\n  value: ValueExpression;\n  onChange: (next: ValueExpression) => void;\n  /** Node whose resolved schema drives Column's picker and Template's insert-helper -- must be\n   *  the node actually being edited, not some other node in the graph (a Join's schema is the\n   *  union of two tables' columns under the `right_<name>` rule, so this routes through the same\n   *  schema-resolution the backend's `validate.rs` uses). */\n  nodeId: string;\n  /** Floats the columns this field usually wants to the top of the picker. */\n  hint?: ColumnHint;\n  /** Values to offer for a `Constant`, as a select-or-create list. Used for type names, where the\n   *  right answer is usually one the blueprint already uses elsewhere and a typo silently produces\n   *  a second, near-identical type. */\n  suggestions?: readonly string[];\n  /** Placeholder for the `Constant` input. */\n  constantPlaceholder?: string;\n  /** Suppress the built-in kind pills, for a caller rendering its own switch over the same choice\n   *  plus more (`OptionalValueExpression` adds an \"Auto\"/\"None\" option). */\n  hideKindSwitch?: boolean;\n}"
+  },
+  {
+    "name": "ValueKind",
+    "kind": "type",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/schema-resolution.ts",
+    "code": "export type ValueKind = \"boolean\" | \"integer\" | \"float\" | \"timestamp\" | \"text\";"
+  },
+  {
     "name": "VariantAlignmentResult",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -2202,7 +2769,7 @@
     "kind": "interface",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/variant-time-profile-data.ts",
-    "code": "/** One variant's timing over all its cases, plus one page of those cases. */\nexport interface VariantTimeProfile {\n  rank: number;\n  /** Position in `variant_sort` order. */\n  sort_position: number;\n  activities: string[];\n  num_cases: number;\n  /** One entry per step, aligned with `activities`: elapsed time since case start. */\n  steps: StepTimeStats[];\n  /** Cases matching the case query. */\n  cases_total: number;\n  cases: CaseTimeCurve[];\n  /** Position of `focus_case` in `case_sort` order. */\n  focus_index?: number | null;\n}"
+    "code": "/** One variant's timing over all its cases, plus one page of those cases. */\nexport interface VariantTimeProfile {\n  rank: number;\n  /** Position in `variant_sort` order. */\n  sort_position: number;\n  activities: string[];\n  num_cases: number;\n  /** One entry per step, aligned with `activities`: elapsed time since case start. */\n  steps: StepTimeStats[];\n  /** Upper end of the range the step histograms cover, from 0. */\n  histogram_top_ms?: number;\n  /** Bins of every histogram in `distributions`. */\n  histogram_bins?: number;\n  /** Bins of the `*_fine` histograms: `histogram_bins` times a fixed factor. */\n  histogram_fine_bins?: number;\n  /** The unit the variant's times are rounded to (a day, an hour, ...; 1 ms when not rounded).\n   *  The kernel density curves are at least this wide. */\n  time_resolution_ms?: number;\n  /** The unit of the `*units` counts: the time resolution, coarser where `[0, histogram_top_ms]`\n   *  would hold more than about a thousand of them. Absent from hosts without them. */\n  case_unit_ms?: number;\n  /** One entry per step, aligned with `activities`. Only for a request without cases (`case_limit`\n   *  0, no `focus_case`): empty for case pages. Absent from hosts that do not compute them. */\n  distributions?: StepDistribution[];\n  /** Cases matching the case query. */\n  cases_total: number;\n  cases: CaseTimeCurve[];\n  /** Position of `focus_case` in `case_sort` order. */\n  focus_index?: number | null;\n}"
   },
   {
     "name": "VariantTimeProfileChartProps",
@@ -2231,6 +2798,13 @@
     "entry": "@r4pm/components",
     "file": "src/viewer/export.tsx",
     "code": "/** `<ViewerExportFrame>` renders the only export control in the package. Viewers advertise a vector\n *  rendering through `useRegisterExport` and the nearest frame turns it into an SVG/PNG/JPEG\n *  download, alongside an html-to-image snapshot of its content (`data-export-root` bounds the\n *  snapshot, `data-export-ignore` drops elements from it). Without a frame `useRegisterExport`\n *  no-ops and nothing is exportable. */\n\n/** A viewer's self-contained vector rendering of its current state. */\nexport interface VectorExportSource {\n  /** Build the current view as a standalone SVG string, or null when not ready; reads live state at\n   *  call time (not cached), so async renderers see exact on-screen geometry as of the export click. */\n  toSvg: () => string | null | Promise<string | null>;\n  /** Menu heading for this source's formats. Defaults to a humanized registration key. */\n  label?: string;\n  /** Optional extra menu content (e.g., a per-viewer row-limit picker), shown under the heading. */\n  menuExtras?: ReactNode;\n}"
+  },
+  {
+    "name": "ViewDef",
+    "kind": "interface",
+    "entry": "@r4pm/components/extraction-blueprint",
+    "file": "src/extraction-blueprint/model.generated.ts",
+    "code": "export interface ViewDef {\n  /**\n   * A bare `SELECT` body with no `CREATE` wrapper, so the same text serves a view, a CTE and\n   * a `CREATE TABLE AS`.\n   */\n  body: string;\n  /**\n   * The relation's name, unquoted.\n   */\n  name: string;\n}"
   },
   {
     "name": "ViewerAction",

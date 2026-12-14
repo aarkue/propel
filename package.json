@@ -11,7 +11,7 @@
     "web:ui": "pnpm --filter @r4pm/studio dev:web",
     "web:build": "pnpm --filter @r4pm/studio build:web",
     "app:dev": "cd engine/app && tauri dev",
-    "app:build": "cd engine/app && tauri build",
+    "app:build": "cd engine/app && tauri build --features duckdb-bundled",
     "app:version": "node scripts/app-version.mjs",
     "components:version": "node scripts/components-version.mjs",
     "typecheck": "turbo run typecheck",

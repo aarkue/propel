@@ -6,6 +6,7 @@
 // generate their own bindings over the same rust4pm crate).
 export { BlueprintGraph } from "./BlueprintGraph";
 export type { BlueprintGraphProps } from "./BlueprintGraph";
+export type { AssistOptions } from "./assist/AssistPanel";
 
 export {
   deriveEdges,

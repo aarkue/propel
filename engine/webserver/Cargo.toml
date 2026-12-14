@@ -18,3 +18,9 @@ backend-shared = { path = "../backend-shared", features = [
     "extraction-blueprint-dbcon-duckdb",
 ] }
 app-bindings = { path = "../app-bindings" }
+# Not used directly: `duckdb-bundled` statically links the DuckDB that process_mining uses.
+duckdb = { version = "1", optional = true, default-features = false }
+
+[features]
+# Statically links DuckDB. Without it the binary needs a libduckdb matching the crate version.
+duckdb-bundled = ["dep:duckdb", "duckdb/bundled"]

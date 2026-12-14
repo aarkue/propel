@@ -129,6 +129,11 @@ export interface BackendContext {
    * ("Open with propel") or CLI args. Drained on first read; absent on wasm/http.
    */
   getInitialFiles?(): Promise<string[]>;
+  /**
+   * Desktop-only (tauri, Linux): every path of the last native file drop, cleared on read. The
+   * WebKitGTK page sees only the first path of a multi-file drop. Empty where none was recorded.
+   */
+  takeDroppedPaths?(): Promise<string[]>;
 
   /** Save bytes to the user's disk (browser anchor-download or native save dialog). */
   saveBytes(data: Uint8Array, filename: string, mime?: string): Promise<void>;

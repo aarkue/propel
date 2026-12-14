@@ -1,0 +1,6 @@
+# At the repo root, not in engine/: cargo reads config from the current directory upwards, and the
+# pnpm scripts run cargo from here with --manifest-path.
+[env]
+# For non-bundled DuckDB (dev builds): fetch the prebuilt libduckdb matching the crate version into
+# target/duckdb-download. Ignored by `duckdb-bundled` builds.
+DUCKDB_DOWNLOAD_LIB = "1"

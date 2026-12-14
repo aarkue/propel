@@ -148108,7 +148108,7 @@
     ],
     "module": "process_mining::analysis::object_centric::reflow",
     "source_path": "process_mining/src/analysis/object_centric/reflow/mod.rs",
-    "source_line": 344,
+    "source_line": 347,
     "args": [
       [
         "ocel",
@@ -148134,7 +148134,7 @@
               "default": 0.95
             },
             "expand": {
-              "description": "Also consider unrecorded cells that a relation of the object schema admits (the\nexpansion case). Off by default: the result then only tags the log.",
+              "description": "Also consider unrecorded cells that a relation of the object schema admits.",
               "type": "boolean",
               "default": false
             },
@@ -148155,11 +148155,11 @@
               "default": "heuristic"
             },
             "maxWork": {
-              "description": "Most work before expansion is skipped and the search stops early, in units of roughly a\nnanosecond, counted from the operations done so the outcome does not depend on the\nmachine. The result is preserving either way and reports [`ReflowStats::limit_reached`].",
+              "description": "Work limit for expansion and search, counted from operations and scaled to roughly\nnanoseconds, so the outcome does not depend on the machine. The result is preserving\neither way.",
               "type": "integer",
               "format": "uint64",
               "minimum": 0,
-              "default": 250000000
+              "default": 2500000000
             }
           },
           "$defs": {
@@ -148182,7 +148182,7 @@
                   "const": "heuristic"
                 },
                 {
-                  "description": "The preserving layer with the fewest arcs among those the repair phase adds nothing to,\nby branch and bound over the types that show a fact or order a pair, seeded with the\nheuristic layer. Falls back to that layer when the work limit is reached.",
+                  "description": "Branch and bound for the repaired, preserving layer with the fewest arcs, seeded with the\nheuristic layer. Falls back to that layer at the work limit.",
                   "type": "string",
                   "const": "exact"
                 }
@@ -148195,7 +148195,7 @@
             "lifetimeShare": 0.95,
             "abstraction": "ordering",
             "search": "heuristic",
-            "maxWork": 250000000
+            "maxWork": 2500000000
           }
         }
       ],
@@ -148285,7 +148285,7 @@
               }
             },
             "places": {
-              "description": "Also draw the non-flow cells as places: an involved cell as a self-loop place at its\ntransition, an implied cell as a copy of the determining flow type's places.",
+              "description": "Also draw the non-flow cells as places. An involved cell gets a self-loop place, or a\nplace before and after its transition if no object takes part twice. An implied cell gets\na copy of the determining flow type's places.",
               "type": "boolean",
               "default": false
             }
@@ -148576,7 +148576,7 @@
     "return_type": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "title": "AnnotatedOcpnDrawing",
-      "description": "What [`crate::visualization::ocpn`] draws an [`AnnotatedOcpn`] from: the net, build\noptions with a badge per non-flow cell, and dashed borders for the added places.",
+      "description": "What [`crate::visualization::ocpn`] draws an [`AnnotatedOcpn`] from.",
       "type": "object",
       "properties": {
         "ocpn": {
@@ -150863,13 +150863,13 @@
               "minimum": 0
             },
             "minObjects": {
-              "description": "The fewest distinct objects of the type an event of the activity has, `0` if some event\nhas none. A recorded cell counts the recorded participations, so a tagged log gives the\ncounts of its source log, and an added cell those expansion adds.",
+              "description": "The fewest distinct objects of the type per event of the activity. A recorded cell counts\nthe recorded participations, an added cell the added ones.",
               "type": "integer",
               "format": "uint",
               "minimum": 0
             },
             "maxObjects": {
-              "description": "The most distinct objects of the type an event of the activity has, counted as for\n[`Self::min_objects`].",
+              "description": "The most distinct objects of the type per event of the activity.",
               "type": "integer",
               "format": "uint",
               "minimum": 0
@@ -150957,7 +150957,7 @@
           "description": "How the objects of one type at an event are recomputed from those of another type.",
           "oneOf": [
             {
-              "description": "The objects the union of these recorded relations relates the source objects to.",
+              "description": "The objects these recorded relations relate the source objects to, joined.",
               "type": "object",
               "properties": {
                 "relations": {
@@ -151095,6 +151095,20 @@
             "limitReached": {
               "description": "Whether the work limit stopped the search or expansion early.",
               "type": "boolean"
+            },
+            "entailed": {
+              "description": "Facts the flow layer entails, all of them for a preserving layer.",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 0
+            },
+            "cappedPaths": {
+              "description": "Paths counted as not entailing because one step reached too many events.",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 0
             },
             "expansionCandidates": {
               "description": "Unrecorded cells a relation writes, admitted or not.",
@@ -151238,15 +151252,12 @@
     "name": "reflow_from_tagged",
     "docs": [
       "Read the flow layer off a tagged log and annotate it.",
-      "The object schema is discovered from the full projection, so nothing but the tagged log",
-      "is needed. A recorded cell flows if one of its participations flows. Only",
-      "[`ReflowOptions::theta`] and [`ReflowOptions::abstraction`] are read, and the repair",
-      "phase adds no cell.",
-      "Reports progress in the stage `\"Building activity grid\"`, as [`reflow`]."
+      "A recorded cell flows if one of its participations flows. Only [`ReflowOptions::theta`] and",
+      "[`ReflowOptions::abstraction`] are read. Reports progress as [`reflow`]."
     ],
     "module": "process_mining::analysis::object_centric::reflow",
     "source_path": "process_mining/src/analysis/object_centric/reflow/mod.rs",
-    "source_line": 370,
+    "source_line": 362,
     "args": [
       [
         "ocel",
@@ -151272,7 +151283,7 @@
               "default": 0.95
             },
             "expand": {
-              "description": "Also consider unrecorded cells that a relation of the object schema admits (the\nexpansion case). Off by default: the result then only tags the log.",
+              "description": "Also consider unrecorded cells that a relation of the object schema admits.",
               "type": "boolean",
               "default": false
             },
@@ -151293,11 +151304,11 @@
               "default": "heuristic"
             },
             "maxWork": {
-              "description": "Most work before expansion is skipped and the search stops early, in units of roughly a\nnanosecond, counted from the operations done so the outcome does not depend on the\nmachine. The result is preserving either way and reports [`ReflowStats::limit_reached`].",
+              "description": "Work limit for expansion and search, counted from operations and scaled to roughly\nnanoseconds, so the outcome does not depend on the machine. The result is preserving\neither way.",
               "type": "integer",
               "format": "uint64",
               "minimum": 0,
-              "default": 250000000
+              "default": 2500000000
             }
           },
           "$defs": {
@@ -151320,7 +151331,7 @@
                   "const": "heuristic"
                 },
                 {
-                  "description": "The preserving layer with the fewest arcs among those the repair phase adds nothing to,\nby branch and bound over the types that show a fact or order a pair, seeded with the\nheuristic layer. Falls back to that layer when the work limit is reached.",
+                  "description": "Branch and bound for the repaired, preserving layer with the fewest arcs, seeded with the\nheuristic layer. Falls back to that layer at the work limit.",
                   "type": "string",
                   "const": "exact"
                 }
@@ -151333,7 +151344,7 @@
             "lifetimeShare": 0.95,
             "abstraction": "ordering",
             "search": "heuristic",
-            "maxWork": 250000000
+            "maxWork": 2500000000
           }
         }
       ],

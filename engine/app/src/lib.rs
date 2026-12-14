@@ -4,6 +4,11 @@
 //! (apps/studio/src/backends/tauri.ts). The same built studio `dist/` is embedded via
 //! `frontendDist` in tauri.conf.json.
 
+// A shipped app can't assume the user has a matching libduckdb. `dev` is set by tauri-build for
+// `tauri dev` (also with --release), and unset for `tauri build`.
+#[cfg(all(not(dev), not(feature = "duckdb-bundled")))]
+compile_error!("`tauri build` needs `--features duckdb-bundled` (statically linked DuckDB)");
+
 use std::fs::File;
 use std::io::Write;
 use std::str::FromStr;
@@ -372,6 +377,81 @@ fn fix_appimage_wayland() {
         .exec();
 }
 
+/// Every path of the last native file drop. On Linux, WebKitGTK gives the page only the first
+/// path of a multi-file drop (`dataTransfer.files` is empty, `text/uri-list` reads as ""), while
+/// GTK's `drag-data-received` on the webview carries them all.
+#[derive(Default)]
+struct DroppedPaths(Mutex<Vec<String>>);
+
+/// The paths of the last native file drop, cleared on read. Empty where the platform records none.
+#[tauri::command]
+fn take_dropped_paths(state: State<'_, DroppedPaths>) -> Vec<String> {
+    state.0.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default()
+}
+
+#[derive(serde::Serialize)]
+struct LlmResponse {
+    status: u16,
+    body: String,
+}
+
+/// A request of the blueprint assistant to a language model provider, for providers that refuse
+/// requests from the webview (no CORS headers). Only `https` and `http` on localhost are allowed.
+#[tauri::command]
+async fn llm_request(
+    url: String,
+    method: String,
+    headers: std::collections::HashMap<String, String>,
+    body: Option<String>,
+) -> Result<LlmResponse, String> {
+    let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
+    let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    if parsed.scheme() != "https" && !(parsed.scheme() == "http" && loopback) {
+        return Err(format!("Refusing to call {url}: only https, or http on localhost"));
+    }
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+    let client = reqwest::Client::builder().build().map_err(|e| e.to_string())?;
+    let mut request = match method.as_str() {
+        "GET" => client.get(parsed),
+        "POST" => client.post(parsed),
+        other => return Err(format!("Unsupported method {other}")),
+    };
+    for (k, v) in &headers {
+        request = request.header(k, v);
+    }
+    if let Some(body) = body {
+        request = request.body(body);
+    }
+    let response = request.send().await.map_err(|e| e.to_string())?;
+    let status = response.status().as_u16();
+    let body = response.text().await.map_err(|e| e.to_string())?;
+    Ok(LlmResponse { status, body })
+}
+
+/// Records each native drop onto `window`'s webview into `DroppedPaths`. Only listens: WebKitGTK
+/// still handles the drop and the page still gets its `drop` event, after this has run.
+#[cfg(target_os = "linux")]
+fn record_native_drops(window: &tauri::WebviewWindow) {
+    use gtk::prelude::WidgetExt;
+    let app = window.app_handle().clone();
+    let _ = window.with_webview(move |webview| {
+        webview
+            .inner()
+            .connect_drag_data_received(move |_, _, _, _, data, _, _| {
+                let paths: Vec<String> = data
+                    .uris()
+                    .iter()
+                    .filter_map(|u| arg_to_file_path(u))
+                    .collect();
+                if let Ok(mut g) = app.state::<DroppedPaths>().0.lock() {
+                    *g = paths;
+                }
+            });
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(all(desktop, target_os = "linux"))]
@@ -403,6 +483,11 @@ pub fn run() {
             #[cfg(not(any(windows, target_os = "linux")))]
             let initial: Vec<String> = Vec::new();
             app.manage(InitialFiles(Mutex::new(initial)));
+            app.manage(DroppedPaths::default());
+            #[cfg(target_os = "linux")]
+            for window in app.webview_windows().values() {
+                record_native_drops(window);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -426,6 +511,8 @@ pub fn run() {
             save_bytes,
             read_file_head,
             get_initial_files,
+            take_dropped_paths,
+            llm_request,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

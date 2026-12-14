@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  connectionForDroppedText,
   connectionStringForPath,
   isExtractionSource,
   isExtractionSourceFile,
@@ -85,33 +84,6 @@ describe("connectionStringForPath", () => {
     expect(connectionStringForPath("/data/log.xes")).toBeUndefined();
     expect(connectionStringForPath("/data/no-extension")).toBeUndefined();
     expect(connectionStringForPath("/data/dir.sqlite/inner")).toBeUndefined();
-  });
-});
-
-describe("connectionForDroppedText", () => {
-  it("decodes the file:// URI a desktop drop actually carries", () => {
-    // Passing the raw uri-list line to `connectionStringForPath` yields the nonsense
-    // `sqlite://file:///data/shop.sqlite`, which opens nothing.
-    expect(connectionForDroppedText("file:///data/shop.sqlite")).toBe("sqlite:///data/shop.sqlite");
-    expect(connectionForDroppedText("file:///data/rows.csv")).toBe("/data/rows.csv");
-  });
-
-  it("percent-decodes a path with spaces", () => {
-    expect(connectionForDroppedText("file:///data/my%20shop.sqlite")).toBe("sqlite:///data/my shop.sqlite");
-  });
-
-  it("still takes a bare path", () => {
-    expect(connectionForDroppedText("/data/shop.sqlite")).toBe("sqlite:///data/shop.sqlite");
-    expect(connectionForDroppedText("C:\\data\\shop.db")).toBe("sqlite://C:\\data\\shop.db");
-  });
-
-  it("refuses a bare filename: a browser `File` has no path to connect to", () => {
-    expect(connectionForDroppedText("shop.sqlite")).toBeUndefined();
-  });
-
-  it("refuses anything it cannot open", () => {
-    expect(connectionForDroppedText("file:///data/log.xes")).toBeUndefined();
-    expect(connectionForDroppedText("https://example.com/shop.sqlite")).toBeUndefined();
   });
 });
 

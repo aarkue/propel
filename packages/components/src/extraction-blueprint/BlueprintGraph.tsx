@@ -59,35 +59,13 @@ import { TableList, type TableRef } from "./edit/AddTableMenu";
 import { ConnectionsDialog } from "./edit/ConnectionsDialog";
 import { EmptyState } from "./edit/EmptyState";
 import { groupValidationErrors } from "./edit/ValidationBadges";
+import { AssistPanel, type AssistOptions } from "./assist/AssistPanel";
 import { useIsDarkMode } from "../viewer/dark-mode";
 import { asFlowProps, type FlowProps, useViewerConfig } from "../viewer/viewer-config";
 import type { VizTransport } from "../viz";
 import type { ExtractionCatalog, MappingEntry, NodeOp, TablePreview, ValidationError } from "./types";
 
 const EMPTY_CATALOG: ExtractionCatalog = { tables: {}, domains: {} };
-
-/**
- * Text a dropped file's path arrives as, tried in the order a desktop WebView is most likely to
- * expose it: `text/uri-list`, a `file://` link buried in `text/html` (WebKitGTK wraps a dropped
- * file as anchor text rather than a proper uri-list entry), then bare `text/plain`.
- */
-function textEntriesFromDataTransfer(dt: DataTransfer): string[] {
-  const uriList = dt.getData("text/uri-list");
-  if (uriList) {
-    const lines = uriList
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith("#"));
-    if (lines.length > 0) return lines;
-  }
-  const html = dt.getData("text/html");
-  if (html) {
-    const links = Array.from(html.matchAll(/file:\/\/[^\s"'<>]+/gi)).map((m) => m[0]);
-    if (links.length > 0) return links;
-  }
-  const plain = dt.getData("text/plain").trim();
-  return plain ? [plain] : [];
-}
 
 /** Floating chrome shared by the canvas overlays, so they read as panes above the graph rather
  *  than as controls drawn on it. */
@@ -224,6 +202,8 @@ export interface BlueprintGraphProps {
   viz?: VizTransport;
   /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */
   flowProps?: FlowProps;
+  /** Enables the language model assistant. */
+  assist?: AssistOptions;
   className?: string;
 }
 
@@ -237,6 +217,7 @@ function BlueprintGraphInner({
   callbacks = {},
   viz: vizProp,
   flowProps,
+  assist,
 }: BlueprintGraphProps) {
   const { viz } = useViewerConfig({ viz: vizProp });
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>([]);
@@ -244,6 +225,8 @@ function BlueprintGraphInner({
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<NodeDialogRequest | null>(null);
   const [showConnections, setShowConnections] = useState(false);
+  // Kept mounted after the first open; closing only hides it and keeps the conversation.
+  const [assistState, setAssistState] = useState<"never" | "open" | "closed">("never");
   const { fitView, screenToFlowPosition } = useReactFlow();
   const isEdit = editable && !!onChange;
 
@@ -259,6 +242,8 @@ function BlueprintGraphInner({
     connectionsProp ?? {},
   );
   const connections = (connectionsControlled ? connectionsProp : undefined) ?? connectionsInternal;
+  const connectionsRef = useRef(connections);
+  connectionsRef.current = connections;
   const setConnections = useCallback(
     (next: Record<string, string>) => {
       onConnectionsChange?.(next);
@@ -754,28 +739,27 @@ function BlueprintGraphInner({
     [dialog, mutate, value.mappings],
   );
 
-  /** A file dropped on the canvas becomes a connected source. Context settles what a drop means
+  /** Files dropped on the canvas become connected sources. Context settles what a drop means
    *  here, so unlike a window-wide drop this asks nothing. */
   const onCanvasDrop = useCallback(
     (e: React.DragEvent) => {
-      const resolve = callbacks.onConnectionForDrop;
+      const resolve = callbacks.onConnectionsForDrop;
       if (!isEdit || !resolve) return;
-      const dropped = [
-        ...textEntriesFromDataTransfer(e.dataTransfer),
-        ...Array.from(e.dataTransfer.files).map((f) => f.name),
-      ];
-      const added: Record<string, string> = {};
-      for (const item of dropped) {
-        const connection = resolve(item);
-        if (!connection) continue;
-        const base = (item.split(/[\\/]/).pop() ?? "source").replace(/\.[^.]*$/, "") || "source";
-        added[freshId(base, Object.keys({ ...connections, ...added }))] = connection;
-      }
-      if (Object.keys(added).length === 0) return;
+      // Also keeps a desktop WebView from navigating to the dropped file.
       e.preventDefault();
-      setConnections({ ...connections, ...added });
+      void resolve(e.dataTransfer).then((dropped) => {
+        if (dropped.length === 0) return;
+        // The host may have read bytes meanwhile, so merge into the connections as they are now.
+        const current = connectionsRef.current;
+        const added: Record<string, string> = {};
+        for (const { name, connection } of dropped) {
+          const base = name.replace(/\.[^.]*$/, "") || "source";
+          added[freshId(base, Object.keys({ ...current, ...added }))] = connection;
+        }
+        setConnections({ ...current, ...added });
+      });
     },
-    [isEdit, callbacks, connections, setConnections],
+    [isEdit, callbacks, setConnections],
   );
 
   const editContextValue = useMemo<EditContextValue | null>(() => {
@@ -857,7 +841,13 @@ function BlueprintGraphInner({
           </Panel>
           <Panel position="top-right">
             <div className="rounded-lg p-1" style={TOOLBAR_CHROME}>
-              <RightToolbar onClear={() => mutate((m) => ({ ...m, nodes: [], mappings: [] }))} />
+              <RightToolbar
+                onClear={() => mutate((m) => ({ ...m, nodes: [], mappings: [] }))}
+                onAssist={
+                  assist ? () => setAssistState((s) => (s === "open" ? "closed" : "open")) : undefined
+                }
+                assistOpen={assistState === "open"}
+              />
             </div>
           </Panel>
           {value.nodes.length === 0 && (
@@ -902,10 +892,10 @@ function BlueprintGraphInner({
               // Lets a host-level (window-wide) drop handler recognize that this canvas already
               // owns file drops and stand down, rather than racing it to also treat the same drop
               // as "open a new blueprint". Only present when a drop here actually does something.
-              data-blueprint-drop-target={isEdit && callbacks.onConnectionForDrop ? "" : undefined}
+              data-blueprint-drop-target={isEdit && callbacks.onConnectionsForDrop ? "" : undefined}
               style={{ width: "100%", height: "100%" }}
               onDragOver={(e) => {
-                if (isEdit && callbacks.onConnectionForDrop) e.preventDefault();
+                if (isEdit && callbacks.onConnectionsForDrop) e.preventDefault();
               }}
               onDrop={isEdit ? onCanvasDrop : undefined}
             >
@@ -924,6 +914,15 @@ function BlueprintGraphInner({
           )}
         </ContextMenu.Root>
         {isEdit && <ConnectionsDialog open={showConnections} onOpenChange={setShowConnections} />}
+        {isEdit && assist && assistState !== "never" && (
+          <div style={{ display: assistState === "open" ? undefined : "none" }}>
+            <AssistPanel
+              options={assist}
+              onApply={(next) => importModel(next)}
+              onClose={() => setAssistState("closed")}
+            />
+          </div>
+        )}
         {isEdit && dialog && dialogState && (
           <NodeDialog
             request={dialog}

@@ -8,6 +8,7 @@ import type {
   ExtractionCatalog as ClientExtractionCatalog,
 } from "@r4pm/client";
 import {
+  type AssistOptions,
   BlueprintGraph,
   newBlueprint,
   type BlueprintEditCallbacks,
@@ -23,7 +24,8 @@ import {
 } from "@r4pm/components/extraction-blueprint";
 import { backend } from "../backends";
 import { importFileAsSource } from "../data-import";
-import { connectionForDroppedText, routeConnections } from "../extraction-sources";
+import { connectionStringForPath, routeConnections } from "../extraction-sources";
+import { droppedEntries } from "../shell/dnd";
 import { objectLabel, uniqueDatasetLabel, useDatasets } from "../stores";
 import { usePanelDraft, usePanelState } from "../panels/panel-state";
 import { definePanel } from "./define-vis";
@@ -51,6 +53,53 @@ const pickLocalFile = (extensions: string[]) =>
     input.oncancel = () => resolve(undefined);
     input.click();
   });
+
+/** Paths are opened where they lie only where the backend shares the user's filesystem, the same
+ *  test the window-wide drop uses; elsewhere a path names nothing the engine can reach. */
+const dropUsesPaths = !!(backend.loadItemPath || backend.loadArtifactPath);
+
+/** One source per dropped file: a native path is opened where it lies, a file without one has its
+ *  bytes read into the registry. */
+async function connectionsForDrop(dt: DataTransfer) {
+  const entries = await droppedEntries(dt, dropUsesPaths, backend.takeDroppedPaths);
+  const out: { name: string; connection: string }[] = [];
+  for (const { path, file } of entries) {
+    if (path !== undefined) {
+      const name = path.split(/[\\/]/).pop() ?? path;
+      const connection = connectionStringForPath(path);
+      if (connection) out.push({ name, connection });
+      else toast.error(`"${name}" cannot be opened as a data source.`);
+    } else {
+      try {
+        out.push({ name: file.name, connection: (await importFileAsSource(backend, file)).connection });
+      } catch (e) {
+        toast.error(`Could not read "${file.name}": ${String(e)}`);
+      }
+    }
+  }
+  return out;
+}
+
+/** Sends the assistant's requests through the desktop app (`llm_request`), since some providers
+ *  refuse requests from web pages. The answer arrives in one piece. */
+const tauriFetch: typeof fetch = async (input, init) => {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const signal = init?.signal;
+  const call = invoke<{ status: number; body: string }>("llm_request", {
+    url: String(input),
+    method: init?.method ?? "GET",
+    headers: (init?.headers ?? {}) as Record<string, string>,
+    body: typeof init?.body === "string" ? init.body : undefined,
+  });
+  const aborted = new Promise<never>((_, reject) => {
+    if (signal?.aborted) reject(new DOMException("Aborted", "AbortError"));
+    signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+  });
+  const r = await Promise.race([call, aborted]);
+  return new Response(r.body, { status: r.status });
+};
+
+const assistOptions: AssistOptions = backend.kind === "tauri" ? { fetch: tauriFetch } : {};
 
 function ExtractionBlueprintPanel(props: IDockviewPanelProps) {
   // `usePanelDraft` over `usePanelState`: dragging a node fires per frame, and serializing the
@@ -141,6 +190,7 @@ function ExtractionBlueprintPanel(props: IDockviewPanelProps) {
       "This build has no database connector, so it cannot open a connection string. Drop the file itself to read it from memory instead.";
 
     const base: BlueprintEditCallbacks = {
+      onConnectionsForDrop: connectionsForDrop,
       // No filesystem, no network connector: the bytes route is the only one, so the kinds it
       // cannot reach are shown disabled rather than hidden -- the desktop app opens them.
       connectionKindAvailability: {
@@ -239,9 +289,6 @@ function ExtractionBlueprintPanel(props: IDockviewPanelProps) {
           column,
         });
       },
-      // A native path is opened where it lies; a browser `File` has only a name, and its
-      // bytes route is the picker's "as a data source" option instead.
-      onConnectionForDrop: connectionForDroppedText,
       onPickFile: backend.pickFiles
         ? async (extensions) => {
             const paths = await backend.pickFiles!({
@@ -261,6 +308,25 @@ function ExtractionBlueprintPanel(props: IDockviewPanelProps) {
           limit,
         });
         return preview as unknown as ComponentTablePreview;
+      },
+      // Only `extraction_run` returns a report; the registry route keeps only the log.
+      onReport: async (blueprint, connections, catalog) => {
+        const route = routeConnections(connections);
+        if (route.kind !== "connections") {
+          throw new Error("Counts are only available for database connections, not for dropped files.");
+        }
+        const id = `extraction-report-${crypto.randomUUID()}`;
+        try {
+          const report = await backend.callBinding("process_mining::extraction_run", {
+            output_id: id,
+            blueprint: asClientBlueprint(blueprint),
+            connections: route.connections,
+            catalog: catalog as unknown as ClientExtractionCatalog,
+          });
+          return report as unknown as ComponentExtractionReport;
+        } finally {
+          await backend.unloadObject(id).catch(() => {});
+        }
       },
       onRun: async (blueprint, connections, catalog) => {
         // One extraction opens one set of providers; `routeConnections` refuses a mix rather than
@@ -302,6 +368,7 @@ function ExtractionBlueprintPanel(props: IDockviewPanelProps) {
         connections={connections}
         onConnectionsChange={setConnections}
         callbacks={callbacks}
+        assist={assistOptions}
       />
     </div>
   );

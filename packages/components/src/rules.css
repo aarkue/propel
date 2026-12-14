@@ -101,11 +101,9 @@
 .bp-add-row {
   width: 100%;
   justify-content: center;
-  border-style: dashed !important;
   color: var(--gray-11) !important;
 }
 .bp-add-row:hover {
-  border-style: solid !important;
   background: var(--gray-a3) !important;
   color: var(--gray-12) !important;
 }

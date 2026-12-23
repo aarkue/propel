@@ -10,6 +10,7 @@ import {
   JobProgressStrip,
   OC_DECLARE_HIDDEN_ACTIVITIES_KEY,
   type OCDeclareArc,
+  type OcDeclareControls,
   OCDeclareViz,
   projectionTargets,
   toArcs,
@@ -49,6 +50,7 @@ import {
   originAfterChange,
   type PanelMode,
   viewSettings,
+  withViewSettings,
   viewStateForEdit,
   withEvaluation,
 } from "../_oc-declare-workbench";
@@ -130,8 +132,6 @@ export function OCDeclareWorkbench(props: IDockviewPanelProps) {
   const latest = useRef({ model, origin });
   latest.current = { model, origin };
   const settings = viewSettings(viewState);
-  const hiddenArcTypes = useMemo(() => new Set(settings.hiddenArcTypes), [settings.hiddenArcTypes]);
-  const hiddenObjectTypes = useMemo(() => new Set(settings.hiddenObjectTypes), [settings.hiddenObjectTypes]);
 
   const info = useQuery({
     queryKey: ["oc-declare-ocel", ocel],
@@ -285,21 +285,12 @@ export function OCDeclareWorkbench(props: IDockviewPanelProps) {
 
   const vizProps = {
     viz,
-    direction: settings.direction,
-    onDirectionChange: (direction: "RIGHT" | "DOWN") => {
-      relayoutHidden();
-      setViewState({ ...viewState, layoutDirection: direction });
+    // The panel projects the hidden activities itself, so the viz keeps its own (none).
+    controls: settings,
+    onControlsChange: (next: OcDeclareControls) => {
+      if (next.direction !== settings.direction || next.textLabels !== settings.textLabels) relayoutHidden();
+      setViewState(withViewSettings(viewState, next));
     },
-    showTextLabels: settings.textLabels,
-    onShowTextLabelsChange: (on: boolean) => {
-      relayoutHidden();
-      setViewState({ ...viewState, showTextLabels: on });
-    },
-    hiddenArcTypes,
-    onHiddenArcTypesChange: (next: Set<string>) => setViewState({ ...viewState, hiddenArcTypes: [...next] }),
-    hiddenObjectTypes,
-    onHiddenObjectTypesChange: (next: Set<string>) =>
-      setViewState({ ...viewState, hiddenObjectTypes: [...next] }),
     eventTypes,
     objectTypes,
     eventTypeCounts,

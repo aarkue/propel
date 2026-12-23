@@ -26,7 +26,8 @@ import {
 } from "react";
 import { type FlowProps, useViewerConfig, type ViewerProps } from "./viewer/viewer-config";
 import { useRegisterExport, type VectorExportSource } from "./viewer/export";
-import { normalizePetriNet } from "./petri/net-json";
+import { useElementHandlers } from "./viewer/element-menu";
+import { normalizePetriNet, type RustPetriNet } from "./petri/net-json";
 import type { ElementStyle } from "./viz";
 
 export {
@@ -127,12 +128,13 @@ export interface PlacePresentation extends ElementInteractions {
  * Decide styling from your own data (closure over a map keyed by id) and/or from
  * the `raw` element passed as the second arg (if your net carries extra fields).
  *
- * @example Color places + arcs by object type:
+ * @example Color places + arcs by object type (`objectType` maps place ids to types):
  * ```tsx
  * const colorOf = (placeId: string) => typeColor[objectType[placeId]];
  * const overlay: PetriNetOverlay = {
  *   place: (p) => ({ style: { borderColor: colorOf(p.id) }, tokenColor: colorOf(p.id) }),
- *   arc:   (a) => ({ style: { stroke: colorOf(a.type === "PlaceTransition" ? a.from : a.to) } }),
+ *   // An arc joins a place and a transition; color it by its place end.
+ *   arc:   (a) => ({ style: { stroke: colorOf(a.from in objectType ? a.from : a.to) } }),
  * };
  * <PetriNetViewer data={net} overlay={overlay} />
  * ```
@@ -259,28 +261,62 @@ export function applyOverlay(
 }
 
 /** Props of {@link PetriNetViewer}: the standard viewer props plus an optional
- *  presentation overlay used by alignment-style views. Backward compatible: the
- *  overlay defaults to undefined. */
-export interface PetriNetViewerProps extends ViewerProps<PetriNet> {
+ *  presentation overlay. In the read-only viewer a click on a transition calls `onSelect` with scope
+ *  `"transition"` (key the transition id, data `{ label }`), one on a place with scope `"place"`
+ *  (key the place id); right-clicks open `actions` of those scopes. An overlay's own `onClick` or
+ *  `onContextMenu` replaces these for its element. The editable viewer emits neither (clicks
+ *  select for editing). */
+export interface PetriNetViewerProps extends ViewerProps<PetriNet | RustPetriNet> {
+  /** Per-element styling, labels, markings and click handlers (see {@link PetriNetOverlay}). */
   overlay?: PetriNetOverlay;
   /** Allow structural + marking editing. The editable viewer is uncontrolled:
    *  it lays out `data` on mount and reports edits via `onChange`; do not feed
-   *  `onChange` output straight back as `data` (use a `key` to force a reset). */
+   *  `onChange` output straight back as `data` (use a `key` to force a reset).
+   *  The `overlay` still applies while editing. */
   editable?: boolean;
-  /** Called with the serialized net after each edit. */
+  /** Called with the serialized net after each edit, in the component shape ({@link PetriNet})
+   *  whatever shape `data` had. */
   onChange?: (net: PetriNet) => void;
   /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */
   exportKey?: string;
   /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */
   flowProps?: FlowProps;
+  /** Class of the outer wrapper. */
+  className?: string;
+  /** Style of the outer wrapper, merged over its defaults (`position: relative`, full width and
+   *  height, `minHeight: 256`). */
+  style?: CSSProperties;
 }
 
 const NO_ELEMENTS: PetriElements = { nodes: [], edges: [] };
 
-/** A Petri net laid out and exported with rust4pm's visualization (`ViewerConfig.viz`). */
+/** A Petri net laid out and exported with rust4pm's visualization (`ViewerConfig.viz`).
+ *  Honors: onSelect (transition, place), actions, onElementContextMenu, viz. */
 export function PetriNetViewer(props: PetriNetViewerProps) {
-  const { data, overlay, editable, onChange, exportKey, flowProps } = props;
-  const { viz } = useViewerConfig(props);
+  const { data, overlay: hostOverlay, editable, onChange, exportKey, flowProps, className, style } = props;
+  const cfg = useViewerConfig(props);
+  const { viz } = cfg;
+  const { handlers, menu } = useElementHandlers(cfg);
+  const overlay = useMemo<PetriNetOverlay | undefined>(
+    () =>
+      editable
+        ? hostOverlay
+        : {
+            ...hostOverlay,
+            transition: (info, raw) => {
+              const own = hostOverlay?.transition?.(info, raw);
+              return {
+                ...own,
+                ...handlers({ scope: "transition", key: info.id, data: { label: info.label } }, own),
+              };
+            },
+            place: (info, raw) => {
+              const own = hostOverlay?.place?.(info, raw);
+              return { ...own, ...handlers({ scope: "place", key: info.id }, own) };
+            },
+          },
+    [editable, hostOverlay, handlers],
+  );
   const [base, setBase] = useState<PetriElements>(NO_ELEMENTS);
   const [seedKey, setSeedKey] = useState(0);
   // The live editor graph in editable mode, which the export draws.
@@ -397,7 +433,10 @@ export function PetriNetViewer(props: PetriNetViewerProps) {
   // The absolute inner layer gives the Editor a definite height, so a host that
   // sizes us only via min-height doesn't collapse the height:100% chain to 0.
   return (
-    <div style={{ position: "relative", width: "100%", height: "100%", minHeight: 256 }}>
+    <div
+      className={className}
+      style={{ position: "relative", width: "100%", height: "100%", minHeight: 256, ...style }}
+    >
       <div style={{ position: "absolute", inset: 0 }}>
         {editable ? (
           <Editor
@@ -426,6 +465,7 @@ export function PetriNetViewer(props: PetriNetViewerProps) {
           />
         )}
       </div>
+      {menu}
     </div>
   );
 }

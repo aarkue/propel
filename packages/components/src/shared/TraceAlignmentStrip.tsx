@@ -12,7 +12,7 @@ import {
 } from "./ActivitySequence";
 import { svgEl, serializeSvg, SVG_NS } from "../dfg/util/svg-export";
 import { useRegisterExport, type VectorExportSource } from "../viewer/export";
-import { useColorOf } from "../viewer/viewer-config";
+import { useColorOf, type KeyColorResolver } from "../viewer/viewer-config";
 import { isDarkMode } from "../viewer/dark-mode";
 
 export type MoveKind = "sync" | "log" | "model";
@@ -284,8 +284,8 @@ export function TraceAlignmentStrip({
   singleLine,
 }: {
   moves: ResolvedMove[];
-  /** Per-activity chip color; defaults to the ambient `ViewerConfig` colorOf (scope "activity"). */
-  colorOf?: (activity: string) => string;
+  /** Color of an activity; defaults to the ambient `ViewerConfig` colorOf (scope "activity"). */
+  colorOf?: KeyColorResolver;
   exportKey?: string;
   singleLine?: boolean;
 }) {

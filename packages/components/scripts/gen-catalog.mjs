@@ -1,5 +1,5 @@
-// Regenerate the component catalog embedded in the docs: the sizing table on the "Sizing & Layout"
-// Storybook page and the component/export tables in `llms.txt`. Source of truth is the stories
+// Regenerate the component catalog embedded in the docs: the sizing table on the "Sizing" page, the
+// controls table on the "Controls" page and the component/export tables in `llms.txt`. Source of truth is the stories
 // themselves -- each story declares the component it documents, the entry point it imports from, and
 // (via `parameters.frame`) whether it needs a sized parent -- plus the `useRegisterExport` call sites.
 //
@@ -89,7 +89,66 @@ for (const file of files) {
 }
 exportKeys.sort((a, b) => a.key.localeCompare(b.key));
 
+/** The fields of a controls type, resolved through `extends`, `JoinControls` and `Pick`. */
+const types = JSON.parse(readFileSync(join(pkg, ".storybook/component-types.generated.json"), "utf8"));
+const typeByName = new Map(types.map((t) => [t.name, t]));
+const WRAPPERS = new Set(["JoinControls", "Partial", "Readonly"]);
+function controlFields(name, seen = new Set()) {
+  const t = typeByName.get(name);
+  if (!t || seen.has(name)) return [];
+  seen.add(name);
+  const code = t.code.replace(/\/\*\*[\s\S]*?\*\//g, "");
+  const alias = code.match(/export type \w+\s*=\s*([\s\S]+?);\s*$/);
+  if (alias) {
+    const pick = alias[1].match(/^Pick<\s*\w+\s*,([^>]+)>/);
+    if (pick) return [...pick[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+    const names = (alias[1].match(/\b[A-Z]\w+\b/g) ?? []).filter((n) => !WRAPPERS.has(n));
+    return [...new Set(names.flatMap((n) => controlFields(n, seen)))];
+  }
+  const out = [];
+  const ext = code.match(/interface\s+\w+(?:<[^>]*>)?\s+extends\s+([^{]+)\{/);
+  if (ext) for (const b of ext[1].split(",")) out.push(...controlFields(b.trim().replace(/<.*$/, ""), seen));
+  const body = code.slice(code.indexOf("{") + 1, code.lastIndexOf("}"));
+  for (const m of body.matchAll(/^\s{2}(?:readonly\s+)?(\w+)\??:/gm)) out.push(m[1]);
+  return [...new Set(out)];
+}
+
+/** Every view that keeps typed controls: its `useControls` call, the controls type of its defaults,
+ *  and the fields its `transient` list never writes to the view state. */
+const sourceFiles = files.filter((f) => /\.tsx?$/.test(f) && !/\.(stories|test)\./.test(f));
+const allSource = sourceFiles.map((f) => readFileSync(f, "utf8")).join("\n");
+const controlViews = new Map();
+for (const file of sourceFiles) {
+  const src = readFileSync(file, "utf8");
+  for (const m of src.matchAll(/useControls\(\s*(DEFAULT_\w+)\s*,[^;]*?(?:,\s*([A-Z_]+)\s*,?\s*)?\)/g)) {
+    const before = src.slice(0, m.index);
+    // A component wrapped in `forwardRef` is exported after its render function.
+    const view =
+      [...before.matchAll(/^export function (\w+)/gm)].pop()?.[1] ??
+      src.slice(m.index).match(/^export const (\w+) = forwardRef/m)?.[1];
+    const type = allSource.match(new RegExp(`export const ${m[1]}: (\\w+)`))?.[1];
+    if (!view || !type || controlViews.has(view)) continue;
+    const listRe = m[2] && new RegExp(`const ${m[2]}[^=]*=\\s*\\[([^\\]]*)\\]`);
+    const list = listRe && (src.match(listRe) ?? allSource.match(listRe))?.[1];
+    const transient = new Set(list ? [...list.matchAll(/"(\w+)"/g)].map((x) => x[1]) : []);
+    controlViews.set(view, { view, type, defaults: m[1], fields: controlFields(type), transient });
+  }
+}
+const controlRows = [...controlViews.values()].sort((a, b) => a.view.localeCompare(b.view));
+
 const BLOCKS = {
+  "controls-table": () =>
+    [
+      "| View | Controls | Fields |",
+      "| --- | --- | --- |",
+      ...controlRows.map(
+        (c) =>
+          `| \`${c.view}\` | \`${c.type}\` | ${c.fields
+            .map((f) => (c.transient.has(f) ? `\`${f}\` (not saved)` : `\`${f}\``))
+            .join(", ")} |`,
+      ),
+    ].join("\n"),
+
   "sizing-table": () =>
     [
       "| Page | Component | Import from | Sizing |",
@@ -129,9 +188,11 @@ function applyBlocks(text, path) {
   writeFileSync(path, out);
 }
 
-for (const rel of ["src/concepts/sizing.mdx", "llms.txt"]) {
+for (const rel of ["src/concepts/sizing.mdx", "src/concepts/controls.mdx", "llms.txt"]) {
   const path = join(pkg, rel);
   applyBlocks(readFileSync(path, "utf8"), path);
   console.log(`wrote ${rel}`);
 }
-console.log(`${cataloged.length} components, ${exportKeys.length} export sources`);
+console.log(
+  `${cataloged.length} components, ${controlRows.length} views with controls, ${exportKeys.length} export sources`,
+);

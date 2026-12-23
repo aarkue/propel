@@ -1,4 +1,5 @@
 import { MultiDot } from "../oc-declare/MultiDot";
+import { useColorOf, type KeyColorResolver } from "../viewer/viewer-config";
 
 /** How many objects of a type an event has, as OC-DECLARE's involvement classes. */
 export type InvolvementCard = "0..1" | "0..*" | "1..1" | "1..*";
@@ -98,12 +99,16 @@ function Arrow() {
 
 export interface TypeBadgesProps {
   badges: TypeBadge[];
-  color: (objectType: string) => string;
+  /** Color of an object type. Defaults to the `ViewerConfigProvider`'s `colorOf` (scope
+   *  `"objectType"`), else the deterministic palette. */
+  color?: KeyColorResolver;
   maxWidth?: number;
 }
 
 /** A row of type badges, scaled down to `maxWidth` when it would not fit. */
-export function TypeBadges({ badges, color, maxWidth }: TypeBadgesProps) {
+export function TypeBadges({ badges, color: colorProp, maxWidth }: TypeBadgesProps) {
+  const objectTypeColor = useColorOf("objectType");
+  const color = colorProp ?? objectTypeColor;
   const groups = groupsOf(badges);
   const width = typeBadgesWidth(badges);
   const scale = maxWidth && width > maxWidth ? maxWidth / width : 1;

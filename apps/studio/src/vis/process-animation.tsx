@@ -6,7 +6,6 @@ import {
   ProcessMapAnimation,
   type ProcessMapAnimationData,
   type RustPetriNet,
-  type ViewerProps,
   Segmented,
 } from "@r4pm/components";
 import { Flex } from "@r4pm/components/ui";
@@ -73,7 +72,7 @@ export const vis = defineResolvedVis({
           ctx.backend.callBinding(DISCOVER_DFG, { event_log }),
           ctx.backend.callBinding(CASE_JOURNEYS, { event_log }),
         ]);
-        return { model: "dfg", map: { source: { kind: "dfg", data: dfg as Dfg }, journeys } };
+        return { model: "dfg", map: { source: dfg as Dfg, journeys } };
       }
       const id = netId(c.net);
       if (!id) throw new Error("No Petri net selected.");
@@ -109,7 +108,8 @@ export const vis = defineResolvedVis({
       </Flex>
     );
   },
-  component: ({ data, ...config }: ViewerProps<Data>) =>
+  // The panel's own controls (model choice) are not the animation's.
+  component: ({ data, controls: _model, onControlsChange: _set, ...config }) =>
     data.model === "dfg" ? (
       <ProcessMapAnimation {...config} data={data.map} />
     ) : (

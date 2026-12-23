@@ -1,22 +1,20 @@
 import { Text } from "@r4pm/components/ui";
 import { type FlowProps, useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useViewSetting } from "../viewer/view-state";
+import { useControls } from "../viewer/view-state";
+import { DEFAULT_OC_DECLARE_CONTROLS, fixedOcDeclareControls, type OcDeclareControls } from "./controls";
 import { shadeHex } from "../dfg/util/colors";
 import { OCDeclareViz, type OCDeclareVizHandle } from "./OCDeclareViz";
 import { arcsToModel } from "./model";
-import {
-  arcList,
-  focusHidden,
-  isProjected,
-  OC_DECLARE_HIDDEN_ACTIVITIES_KEY,
-  projectionTargets,
-} from "./projection";
+import { arcList, focusHidden, isProjected, projectionTargets } from "./projection";
 
 export { ACT_NODE_WIDTH, ACT_NODE_HEIGHT } from "./ActivityNode";
 export type { ConstraintEdgeData } from "./types";
 export { OCDeclareViz } from "./OCDeclareViz";
 export type { OCDeclareVizProps } from "./OCDeclareViz";
+export { DEFAULT_OC_DECLARE_CONTROLS, type OcDeclareControls, type OcDeclareFixedControls } from "./controls";
+export type { ShadedColorResolver } from "./VizContext";
+export { normalizeOCDeclareArcs } from "./arc-input";
 export { arcsToModel, mergeArcs, modelArcs, nodeDisplayName, toArcs } from "./model";
 export { DiscoveryForm, type DiscoveryFormProps } from "./edit/DiscoveryForm";
 export { DISCOVERY_DEFAULTS, discoverySummary } from "./edit/discovery-summary";
@@ -65,38 +63,70 @@ export interface OCDeclareArc {
   to: string;
   arc_type: "AS" | "EF" | "EP" | "DF" | "DP";
   label: OCDeclareArcLabel;
+  /** Min and max cardinality: how many target events each source event needs. `null` is unbounded;
+   *  `[0, 0]` negates the constraint. */
   counts: [number | null, number | null];
 }
 
-/** OC-DECLARE viewer: renders object-centric DECLARE constraints as an interactive routed graph with filters, a layout-direction toggle and a legend. Laid out and exported by rust4pm through `ViewerConfig.viz`. */
-export function OCDeclareViewer(
-  props: ViewerProps<OCDeclareArc[]> & {
-    /** Per-activity object-type involvement counts (min/max per event); drives the node dot strip. */
-    activityInvolvements?: {
-      [activity: string]: { [objectType: string]: { min: number; max: number } | undefined } | undefined;
-    };
-    /** Per-activity event-occurrence counts from the OCEL; drives the frequency selector (sort by
-     *  count + cutoff rail). Absent: the selector falls back to a name-sorted list. */
-    eventTypeCounts?: Record<string, number>;
-    /** Lossless projection onto a subset of activities (rust4pm's `project_oc_arcs`): the removed
-     *  activities' constraints are folded into the kept ones. Absent: a naive drop-touching filter. */
-    onProjectActivities?: (arcs: OCDeclareArc[], activities: string[]) => Promise<OCDeclareArc[]>;
-    /** Objects per object type from the OCEL, to sort the side panel's object-type picker. */
-    objectTypeCounts?: Record<string, number>;
-    /** Default true. False leaves the activity picker out of the side panel, for a host that
-     *  offers its own (it writes the same `hiddenActivities` view setting). */
-    activityPicker?: boolean;
-    /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */
-    flowProps?: FlowProps;
-  },
-) {
+/** An {@link OCDeclareArc} as a host may write it: `counts` defaults to `[null, null]` (no bounds)
+ *  and each of `label.each`/`any`/`all` to `[]`. {@link normalizeOCDeclareArcs}
+ *  fills them in. */
+export interface OCDeclareArcInput {
+  from: string;
+  to: string;
+  arc_type: OCDeclareArc["arc_type"];
+  label?: Partial<OCDeclareArcLabel>;
+  counts?: [number | null, number | null];
+}
+
+/** `data` is a list of {@link OCDeclareArc}s; hand-written arcs may leave out `counts` and label
+ *  parts ({@link OCDeclareArcInput}). View-state keys ({@link OcDeclareControls}): `direction`,
+ *  `textLabels`, `hiddenArcTypes`, `hiddenObjectTypes`, `hiddenActivities`. One
+ *  `ViewStateProvider` serves one view. */
+export interface OCDeclareViewerProps extends ViewerProps<OCDeclareArcInput[]> {
+  /** Controlled fields of the view's state; every field left out is kept by the view (in the view
+   *  state if a `ViewStateProvider` is present). */
+  controls?: Partial<OcDeclareControls>;
+  /** Start values of the fields that are not controlled, like `defaultValue` on an input. A value
+   *  in the view state takes precedence. Read on the first render only. */
+  defaultControls?: Partial<OcDeclareControls>;
+  /** Called with the full state on every change, controlled fields included. */
+  onControlsChange?: (next: OcDeclareControls) => void;
+  /** Show the settings card (direction, notation, filters, legend). Default true. */
+  settings?: boolean;
+  /** Per-activity object-type involvement counts (min/max per event); drives the node dot strip. */
+  activityInvolvements?: {
+    [activity: string]: { [objectType: string]: { min: number; max: number } | undefined } | undefined;
+  };
+  /** Per-activity event-occurrence counts from the OCEL; drives the frequency selector (sort by
+   *  count + cutoff rail). Absent: the selector falls back to a name-sorted list. */
+  eventTypeCounts?: Record<string, number>;
+  /** Lossless projection onto a subset of activities (rust4pm's `project_oc_arcs`): the removed
+   *  activities' constraints are folded into the kept ones. Absent: a naive drop-touching filter. */
+  onProjectActivities?: (arcs: OCDeclareArc[], activities: string[]) => Promise<OCDeclareArc[]>;
+  /** Objects per object type from the OCEL, to sort the side panel's object-type picker. */
+  objectTypeCounts?: Record<string, number>;
+  /** Default true. False leaves the activity picker out of the side panel, for a host that
+   *  offers its own (through `controls.hiddenActivities` or the view state). */
+  activityPicker?: boolean;
+  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */
+  flowProps?: FlowProps;
+  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */
+  exportKey?: string;
+}
+
+/** OC-DECLARE viewer: renders object-centric DECLARE constraints as an interactive routed graph with filters, a layout-direction toggle and a legend. Laid out and exported by rust4pm through `ViewerConfig.viz`.
+ *  Honors: colorOf, viz. */
+export function OCDeclareViewer(props: OCDeclareViewerProps) {
   const {
     activityInvolvements,
     eventTypeCounts,
     objectTypeCounts,
     activityPicker,
+    settings,
     onProjectActivities,
     flowProps,
+    exportKey,
   } = props;
   const data = useMemo(() => arcList(props.data), [props.data]);
   const cfg = useViewerConfig(props);
@@ -105,21 +135,8 @@ export function OCDeclareViewer(
   const objectTypeColor = (name: string, mode: "normal" | "foreground" | "light" | "surface" = "normal") =>
     shadeHex(cfg.colorOf?.("objectType", name) ?? "#888888", mode);
   const vizRef = useRef<OCDeclareVizHandle>(null);
-  const [layoutDirection, setLayoutDirection] = useViewSetting<"RIGHT" | "DOWN">("layoutDirection", "RIGHT");
-  const [showTextLabels, setShowTextLabels] = useViewSetting<boolean>("showTextLabels", false);
-  // Persisted as arrays (JSON-safe); the viz filters work on the derived Sets.
-  const [hiddenArcArr, setHiddenArcArr] = useViewSetting<string[]>("hiddenArcTypes", []);
-  const [hiddenObjectArr, setHiddenObjectArr] = useViewSetting<string[]>("hiddenObjectTypes", []);
-  const [hiddenActivityArr, setHiddenActivityArr] = useViewSetting<string[]>(
-    OC_DECLARE_HIDDEN_ACTIVITIES_KEY,
-    [],
-  );
-  const hiddenArcTypes = useMemo(() => new Set(hiddenArcArr), [hiddenArcArr]);
-  const hiddenObjectTypes = useMemo(() => new Set(hiddenObjectArr), [hiddenObjectArr]);
-  const hiddenActivities = useMemo(() => new Set(hiddenActivityArr), [hiddenActivityArr]);
-  const setHiddenArcTypes = (s: Set<string>) => setHiddenArcArr([...s]);
-  const setHiddenObjectTypes = (s: Set<string>) => setHiddenObjectArr([...s]);
-  const setHiddenActivities = (s: Set<string>) => setHiddenActivityArr([...s]);
+  const [controls, setControls] = useControls(DEFAULT_OC_DECLARE_CONTROLS, props);
+  const hiddenActivities = useMemo(() => new Set(controls.hiddenActivities), [controls.hiddenActivities]);
 
   // Activities present in the data (object endpoints `<init>`/`<exit>` are excluded from the filter).
   const allActivities = useMemo(() => {
@@ -159,7 +176,7 @@ export function OCDeclareViewer(
   const model = useMemo(() => arcsToModel(effectiveData), [effectiveData]);
 
   // Root sizes inline so it fills its container; all chrome (direction/annotation toggles, filters,
-  // legend) is the viz's own shared ControlsCard, driven here as controlled + view-persisted state.
+  // legend) is the viz's own SettingsCard, driven here as fully controlled state.
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", minHeight: 200 }}>
       {effectiveData.length === 0 ? (
@@ -174,25 +191,22 @@ export function OCDeclareViewer(
           value={model}
           activityColor={activityColor}
           objectTypeColor={objectTypeColor}
-          hiddenArcTypes={hiddenArcTypes}
-          onHiddenArcTypesChange={setHiddenArcTypes}
-          hiddenObjectTypes={hiddenObjectTypes}
-          onHiddenObjectTypesChange={setHiddenObjectTypes}
+          controls={controls}
+          onControlsChange={setControls}
+          fixedControls={fixedOcDeclareControls(props.controls, props.onControlsChange)}
+          settings={settings}
           activities={allActivities}
-          hiddenActivities={hiddenActivities}
-          onHiddenActivitiesChange={setHiddenActivities}
-          onHideActivity={(a) => setHiddenActivities(new Set([...hiddenActivities, a]))}
-          onFocusActivity={(a) => setHiddenActivities(new Set(focusHidden(data, a)))}
-          direction={layoutDirection}
-          onDirectionChange={setLayoutDirection}
-          showTextLabels={showTextLabels}
-          onShowTextLabelsChange={setShowTextLabels}
+          onHideActivity={(a) =>
+            setControls({ hiddenActivities: [...new Set([...controls.hiddenActivities, a])] })
+          }
+          onFocusActivity={(a) => setControls({ hiddenActivities: focusHidden(data, a) })}
           activityInvolvements={activityInvolvements}
           eventTypeCounts={eventTypeCounts}
           objectTypeCounts={objectTypeCounts}
           activityPicker={activityPicker}
           viz={cfg.viz}
           flowProps={flowProps}
+          exportKey={exportKey}
         />
       )}
     </div>

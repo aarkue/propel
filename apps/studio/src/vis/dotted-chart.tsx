@@ -1,14 +1,37 @@
 import { lazy } from "react";
 import type { EventLogHandle } from "@r4pm/client";
-import type { DottedChartAxisConfig } from "@r4pm/components/charts";
+import type { ViewerProps } from "@r4pm/components";
+import type { DottedChartAxisConfig, DottedChartControls, DottedChartData } from "@r4pm/components/charts";
 import { PiChartScatter } from "react-icons/pi";
-import { defineVis } from "./define-vis";
+import { defineVis, forwardEngineControls } from "./define-vis";
 
 // Lazy so `@r4pm/components/charts` -> Plotly stays out of the initial load graph.
-const DottedChart = lazy(() => import("@r4pm/components/charts").then((m) => ({ default: m.DottedChart })));
+const DottedChart = lazy(() =>
+  import("@r4pm/components/charts").then((m) => ({
+    default: ({
+      controls,
+      onControlsChange,
+      ...props
+    }: ViewerProps<DottedChartData> & {
+      controls: DottedChartAxisConfig;
+      onControlsChange?: (next: DottedChartAxisConfig) => void;
+    }) => (
+      <m.DottedChart
+        {...props}
+        controls={controls}
+        onControlsChange={forwardEngineControls<DottedChartControls, (typeof AXES)[number]>(
+          controls,
+          AXES,
+          onControlsChange,
+        )}
+      />
+    ),
+  })),
+);
 
 // Mirror of `DOTTED_CHART_TIMESTAMP_KEY` (to prevent pulling in the bundle just for that constant).
 const TIMESTAMP_KEY = "time:timestamp";
+const AXES = ["x", "y", "color"] as const;
 
 export const vis = defineVis({
   type: "dottedChart",

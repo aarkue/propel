@@ -612,16 +612,6 @@ max: number
 mean: number
 }
 
-export type EdgeId = number
-/**
- * A lane group. Nodes sharing one are drawn in a lane of their own.
- * 
- * Groups are opaque ids, only compared and ordered. Lanes appear only when nodes carry at least
- * two distinct groups (see [`Node::group`]).
- */
-
-export type GroupId = number
-
 export interface ExecutionObject {
 id: string
 object_type: string
@@ -649,240 +639,6 @@ from: number
 to: number
 object_types: string[]
 objects: string[]
-}
-/**
- * One laid-out drawing.
- */
-
-export interface Layout {
-/**
- * One entry per input node, in [`crate::NodeId`] order.
- */
-nodes: Placement[]
-/**
- * One entry per input edge, in [`crate::EdgeId`] order.
- */
-edges: EdgeRoute[]
-bounds: Rect
-/**
- * Number of layers in a layered drawing, or of depth rows in a tidy tree. `0` for an empty
- * graph.
- */
-layer_count: number
-/**
- * Edges the layering saw the other way round: Those the cycle breaker reversed, plus those
- * with [`crate::Edge::reverse_for_ranking`] (an edge that is both is not listed). Their
- * polylines still run source to target.
- */
-reversed: EdgeId[]
-stats: LayoutStats
-/**
- * Where a merged edge branches off a shared trunk ([`crate::Routing::merge_edges`]), for a
- * renderer to mark with a dot. Empty unless edges were merged.
- */
-junctions?: Point1[]
-/**
- * The swimlanes of a drawing with [`crate::GroupLanes::Strict`] lanes, in order along the
- * order axis. Empty otherwise.
- */
-lanes?: Lane[]
-}
-/**
- * Where one node ended up.
- */
-
-export interface Placement {
-center: Point
-size: Size
-/**
- * Layer index. `None` for an edgeless node packed into the grid below the layered drawing.
- */
-rank?: (number | null)
-/**
- * Position within the layer. Routing waypoints count too, so two nodes with a long edge's
- * track between them are two apart.
- */
-order: number
-}
-/**
- * Centre of the node's box, in output space.
- */
-
-export interface Point {
-/**
- * Horizontal coordinate, growing to the right.
- */
-x: number
-/**
- * Vertical coordinate, growing downwards (SVG convention).
- */
-y: number
-}
-/**
- * The node's size, echoed from the input so a renderer needs only the layout.
- */
-
-export interface Size {
-/**
- * Extent along `x`.
- */
-width: number
-/**
- * Extent along `y`.
- */
-height: number
-}
-/**
- * How one edge was drawn.
- */
-
-export interface EdgeRoute {
-/**
- * Border-to-border polyline, source first. At least two points for a routed edge, four for
- * a [`RouteKind::SelfLoop`] and none for [`RouteKind::Unrouted`].
- */
-points: Point1[]
-/**
- * Where the polyline leaves the source node, or `None` when there is no polyline.
- */
-source_port?: (PortInfo | null)
-/**
- * Where the polyline enters the target node, or `None` when there is no polyline.
- */
-target_port?: (PortInfo | null)
-/**
- * What kind of route this is.
- */
-kind: ("direct" | {
-chained: {
-/**
- * How many layer gaps it crosses (always `> 1`).
- */
-spans: number
-}
-} | "selfloop" | {
-bundled: {
-/**
- * Index of this edge's lane within its bundle, in edge order.
- */
-lane: number
-}
-} | "unrouted")
-/**
- * Where to centre this edge's label, when [`crate::Edge::label_size`] is set.
- */
-label_anchor?: (Point1 | null)
-}
-/**
- * A point in output (drawing) space, in px.
- */
-
-export interface Point1 {
-/**
- * Horizontal coordinate, growing to the right.
- */
-x: number
-/**
- * Vertical coordinate, growing downwards (SVG convention).
- */
-y: number
-}
-/**
- * How an edge attaches to one of its nodes.
- */
-
-export interface PortInfo {
-point: Point2
-/**
- * Which border that is, in output space. For an end placed by a port hint
- * ([`crate::Edge::source_port`] / [`crate::Edge::target_port`]), the hinted border.
- */
-side: ("right" | "left" | "top" | "bottom")
-/**
- * Signed distance in px along the border from its middle to [`PortInfo::point`]. Positive
- * is down on the left and right borders and right on the top and bottom borders.
- */
-offset: number
-}
-/**
- * A point in output (drawing) space, in px.
- */
-
-export interface Point2 {
-/**
- * Horizontal coordinate, growing to the right.
- */
-x: number
-/**
- * Vertical coordinate, growing downwards (SVG convention).
- */
-y: number
-}
-/**
- * Bounding box of every node box, polyline point and label anchor, without padding.
- */
-
-export interface Rect {
-min: Point3
-max: Point4
-}
-/**
- * A point in output (drawing) space, in px.
- */
-
-export interface Point3 {
-/**
- * Horizontal coordinate, growing to the right.
- */
-x: number
-/**
- * Vertical coordinate, growing downwards (SVG convention).
- */
-y: number
-}
-/**
- * A point in output (drawing) space, in px.
- */
-
-export interface Point4 {
-/**
- * Horizontal coordinate, growing to the right.
- */
-x: number
-/**
- * Vertical coordinate, growing downwards (SVG convention).
- */
-y: number
-}
-/**
- * Counters about the run.
- */
-
-export interface LayoutStats {
-/**
- * Routing waypoints (dummy nodes) the long edges were cut into.
- */
-dummy_count: number
-}
-/**
- * One swimlane: a strip across the whole drawing that holds one group's nodes.
- */
-
-export interface Lane {
-/**
- * The group the lane holds, or `None` for the lane of nodes without a group.
- */
-group?: (GroupId | null)
-rect: Rect1
-}
-/**
- * The lane's rectangle. Adjacent lanes share their border, halfway across the gap between
- * their nodes, and every lane spans the drawing's full extent along the layer axis.
- */
-
-export interface Rect1 {
-min: Point3
-max: Point4
 }
 
 export interface TypeLifecycle {
@@ -2691,6 +2447,214 @@ card?: (InvolvementCard | null)
  * How many objects of `from` an event has. A group takes that of its first badge.
  */
 from_card?: (InvolvementCard | null)
+}
+
+export type EdgeId = number
+/**
+ * A lane group. Nodes sharing one are drawn in a lane of their own.
+ * 
+ * Groups are opaque ids, only compared and ordered. Lanes appear only when nodes carry at least
+ * two distinct groups (see [`Node::group`]).
+ */
+
+export type GroupId = number
+
+/**
+ * One laid-out drawing.
+ */
+
+export interface Placement {
+center: Point
+size: Size
+/**
+ * Layer index. `None` for an edgeless node packed into the grid below the layered drawing.
+ */
+rank?: (number | null)
+/**
+ * Position within the layer. Routing waypoints count too, so two nodes with a long edge's
+ * track between them are two apart.
+ */
+order: number
+}
+/**
+ * Centre of the node's box, in output space.
+ */
+
+export interface Point {
+/**
+ * Horizontal coordinate, growing to the right.
+ */
+x: number
+/**
+ * Vertical coordinate, growing downwards (SVG convention).
+ */
+y: number
+}
+/**
+ * The node's size, echoed from the input so a renderer needs only the layout.
+ */
+
+export interface Size {
+/**
+ * Extent along `x`.
+ */
+width: number
+/**
+ * Extent along `y`.
+ */
+height: number
+}
+/**
+ * How one edge was drawn.
+ */
+
+export interface EdgeRoute {
+/**
+ * Border-to-border polyline, source first. At least two points for a routed edge, four for
+ * a [`RouteKind::SelfLoop`] and none for [`RouteKind::Unrouted`].
+ */
+points: Point1[]
+/**
+ * Where the polyline leaves the source node, or `None` when there is no polyline.
+ */
+source_port?: (PortInfo | null)
+/**
+ * Where the polyline enters the target node, or `None` when there is no polyline.
+ */
+target_port?: (PortInfo | null)
+/**
+ * What kind of route this is.
+ */
+kind: ("direct" | {
+chained: {
+/**
+ * How many layer gaps it crosses (always `> 1`).
+ */
+spans: number
+}
+} | "selfloop" | {
+bundled: {
+/**
+ * Index of this edge's lane within its bundle, in edge order.
+ */
+lane: number
+}
+} | "unrouted")
+/**
+ * Where to centre this edge's label, when [`crate::Edge::label_size`] is set.
+ */
+label_anchor?: (Point1 | null)
+}
+/**
+ * A point in output (drawing) space, in px.
+ */
+
+export interface Point1 {
+/**
+ * Horizontal coordinate, growing to the right.
+ */
+x: number
+/**
+ * Vertical coordinate, growing downwards (SVG convention).
+ */
+y: number
+}
+/**
+ * How an edge attaches to one of its nodes.
+ */
+
+export interface PortInfo {
+point: Point2
+/**
+ * Which border that is, in output space. For an end placed by a port hint
+ * ([`crate::Edge::source_port`] / [`crate::Edge::target_port`]), the hinted border.
+ */
+side: ("right" | "left" | "top" | "bottom")
+/**
+ * Signed distance in px along the border from its middle to [`PortInfo::point`]. Positive
+ * is down on the left and right borders and right on the top and bottom borders.
+ */
+offset: number
+}
+/**
+ * A point in output (drawing) space, in px.
+ */
+
+export interface Point2 {
+/**
+ * Horizontal coordinate, growing to the right.
+ */
+x: number
+/**
+ * Vertical coordinate, growing downwards (SVG convention).
+ */
+y: number
+}
+/**
+ * Bounding box of every node box, polyline point and label anchor, without padding.
+ */
+
+export interface Rect {
+min: Point3
+max: Point4
+}
+/**
+ * A point in output (drawing) space, in px.
+ */
+
+export interface Point3 {
+/**
+ * Horizontal coordinate, growing to the right.
+ */
+x: number
+/**
+ * Vertical coordinate, growing downwards (SVG convention).
+ */
+y: number
+}
+/**
+ * A point in output (drawing) space, in px.
+ */
+
+export interface Point4 {
+/**
+ * Horizontal coordinate, growing to the right.
+ */
+x: number
+/**
+ * Vertical coordinate, growing downwards (SVG convention).
+ */
+y: number
+}
+/**
+ * Counters about the run.
+ */
+
+export interface LayoutStats {
+/**
+ * Routing waypoints (dummy nodes) the long edges were cut into.
+ */
+dummy_count: number
+}
+/**
+ * One swimlane: a strip across the whole drawing that holds one group's nodes.
+ */
+
+export interface Lane {
+/**
+ * The group the lane holds, or `None` for the lane of nodes without a group.
+ */
+group?: (GroupId | null)
+rect: Rect1
+}
+/**
+ * The lane's rectangle. Adjacent lanes share their border, halfway across the gap between
+ * their nodes, and every lane spans the drawing's full extent along the layer axis.
+ */
+
+export interface Rect1 {
+min: Point3
+max: Point4
 }
 
 export type PortSides = ("any" | "facing_only" | "facing_preferred" | "long_edges_any")
@@ -7660,11 +7624,11 @@ export interface ExecutionGraph {
 root: ExecutionObject
 objects: ExecutionObject[]
 /**
- * Sorted by time; `layout.nodes[i]` is the place of `events[i]`
+ * Sorted by time
  */
 events: ExecutionEvent[]
 /**
- * `layout.edges[i]` is the route of `edges[i]`
+ * `from` and `to` index `events`
  */
 edges: ExecutionEdge[]
 /**
@@ -7675,7 +7639,6 @@ truncated: boolean
  * The events of all objects in the graph, also those beyond `max_events`
  */
 total_events: number
-layout: Layout
 }
 
 export interface LifecycleMap {
@@ -8154,6 +8117,43 @@ badges?: {
 }
 /**
  * Everything that steers one layout run.
+ */
+
+export interface Layout {
+/**
+ * One entry per input node, in [`crate::NodeId`] order.
+ */
+nodes: Placement[]
+/**
+ * One entry per input edge, in [`crate::EdgeId`] order.
+ */
+edges: EdgeRoute[]
+bounds: Rect
+/**
+ * Number of layers in a layered drawing, or of depth rows in a tidy tree. `0` for an empty
+ * graph.
+ */
+layer_count: number
+/**
+ * Edges the layering saw the other way round: Those the cycle breaker reversed, plus those
+ * with [`crate::Edge::reverse_for_ranking`] (an edge that is both is not listed). Their
+ * polylines still run source to target.
+ */
+reversed: EdgeId[]
+stats: LayoutStats
+/**
+ * Where a merged edge branches off a shared trunk ([`crate::Routing::merge_edges`]), for a
+ * renderer to mark with a dot. Empty unless edges were merged.
+ */
+junctions?: Point1[]
+/**
+ * The swimlanes of a drawing with [`crate::GroupLanes::Strict`] lanes, in order along the
+ * order axis. Empty otherwise.
+ */
+lanes?: Lane[]
+}
+/**
+ * Where one node ended up.
  */
 
 export interface ModelLayoutRequest {

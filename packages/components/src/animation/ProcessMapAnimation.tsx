@@ -14,16 +14,31 @@ import {
   selectArcs,
   shownModel,
   sourceCounter,
+  sourceHasTerminals,
 } from "../dfg/viz-layout";
 import { flattenColor, mix, shadeHex } from "../dfg/util/colors";
 import { DFG_END_ID, DFG_START_ID } from "../dfg/util/dfg-model";
+import { type DfgInput, normalizeDfg, normalizeOcDfg, type OcDfgInput } from "../dfg/normalize";
 import { EmptyState } from "../feedback/EmptyState";
 import { LoadingState } from "../feedback/LoadingState";
 import { fmtInt, LegendItem } from "../kit";
-import { useAsyncResult, useElementSize, useKeyedState } from "../kit/hooks";
-import { colorForKey, useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
-import type { Point } from "../viz/types";
+import { useAsyncResult, useElementSize } from "../kit/hooks";
+import type { ControlsProps } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import {
+  colorForKey,
+  type LayoutDirection,
+  useViewerConfig,
+  type ViewerProps,
+} from "../viewer/viewer-config";
+import type { Dfg, OcDfg, Point } from "../viz/types";
 import { fitLines } from "../kit/fit-label";
+import {
+  DEFAULT_PLAYBACK_CONTROLS,
+  PLAYBACK_TRANSIENT,
+  type PlaybackControls,
+  playbackProps,
+} from "./playback";
 import { type AnimatedNode, TokenAnimator, type Trip } from "./TokenAnimator";
 
 export interface Journey {
@@ -34,18 +49,53 @@ export interface Journey {
 
 export interface Journeys {
   journeys: Journey[];
-  total: number;
-  min_ms: number;
-  max_ms: number;
+  /** How many cases or objects the journeys are sampled from, shown as "N of total". Default:
+   *  `journeys.length` (not sampled). */
+  total?: number;
+  /** The earliest event time. Default: derived from the journeys. */
+  min_ms?: number;
+  /** The latest event time. Default: derived from the journeys. */
+  max_ms?: number;
 }
 
 export interface ProcessMapAnimationData {
-  /** The map the tokens move over: a DFG, or an OC-DFG with the object types to show. */
-  source: DfgSource;
+  /** The map the tokens move over: a DFG or an OC-DFG, with or without counts (see
+   *  {@link normalizeDfg}). */
+  source: Dfg | DfgInput | OcDfg | OcDfgInput;
+  /** For an OC-DFG, the object types that can be shown. Default: all of them. */
+  types?: string[];
   journeys: Journeys;
 }
 
-export type ProcessMapAnimationProps = ViewerProps<ProcessMapAnimationData>;
+/** The map and playback of the process map animation. Also its view-state keys (but `time`, see
+ *  {@link PlaybackControls}). */
+export interface ProcessMapAnimationControls extends PlaybackControls {
+  /** Arcs drawn per object type, the most frequent first, as `DfgControls.edgeSlider`; null for
+   *  the DFG's default cut (with counts) or all arcs (without). Tokens still take the arcs left
+   *  out, drawn dashed. Default null. */
+  edgeSlider: number | null;
+  /** Layout flow; null for the one that fits the panel at the larger scale. Default null. */
+  direction: LayoutDirection | null;
+  /** The object types shown (OC-DFG); null for the types with at least 5% of the objects. Types
+   *  not in the data are ignored. Default null. */
+  shownTypes: string[] | null;
+}
+
+export const DEFAULT_PROCESS_MAP_ANIMATION_CONTROLS: ProcessMapAnimationControls = {
+  ...DEFAULT_PLAYBACK_CONTROLS,
+  edgeSlider: null,
+  direction: null,
+  shownTypes: null,
+};
+
+/** Props of {@link ProcessMapAnimation}. View-state keys: `edgeSlider`, `direction`,
+ *  `shownTypes`, `speed` (`time` is transient). One `ViewStateProvider` serves one view. */
+export interface ProcessMapAnimationProps
+  extends ViewerProps<ProcessMapAnimationData>,
+    ControlsProps<ProcessMapAnimationControls> {
+  /** Start playing when shown. Default false. */
+  autoPlay?: boolean;
+}
 
 const CASE_COLOR = "var(--accent-9)";
 /** rust4pm's DFG terminal fills, as in the DFG view. */
@@ -145,8 +195,10 @@ function MapScene({
 }: {
   laid: LaidDfg;
   shortcuts: Shortcut[];
+  /** Empty for a map without counts: every arc is drawn at one width. */
   arcCounts: Map<string, number>;
-  activityCounts: Record<string, number>;
+  /** Null for a map without counts. */
+  activityCounts: Record<string, number> | null;
   activityColor: (a: string) => string;
   typeColor: (t: string) => string;
 }) {
@@ -169,7 +221,7 @@ function MapScene({
       {laid.edges.map((e, i) => {
         const pts = laid.layout.edges[i]?.points ?? [];
         if (pts.length < 2) return null;
-        const w = 1.2 + 4.2 * Math.sqrt((arcCounts.get(e.key) ?? 0) / max);
+        const w = arcCounts.size > 0 ? 1.2 + 4.2 * Math.sqrt((arcCounts.get(e.key) ?? 0) / max) : 2;
         const stroke = e.group ? typeColor(e.group) : "var(--gray-8)";
         // Stop the line short of the tip so the arrowhead stays crisp.
         const head = 7 + w;
@@ -227,7 +279,7 @@ function MapScene({
         // Plain SVG, not HTML in a foreignObject: WebKit lays those out differently and clipped
         // the count below a wrapped name.
         const nameSize = 12;
-        const countSize = 10;
+        const countSize = activityCounts ? 10 : 0;
         const lh = nameSize * 1.2;
         const lines = fitLines(
           n.name,
@@ -240,7 +292,7 @@ function MapScene({
         const top = c.y - block / 2;
         return (
           <g key={n.id}>
-            <title>{`${n.name}: ${fmtInt(activityCounts[n.name] ?? 0)}`}</title>
+            <title>{activityCounts ? `${n.name}: ${fmtInt(activityCounts[n.name] ?? 0)}` : n.name}</title>
             <rect
               x={x + 1}
               y={y + 1}
@@ -267,15 +319,17 @@ function MapScene({
                 </tspan>
               ))}
             </text>
-            <text
-              x={c.x}
-              y={top + lines.length * lh + countSize}
-              textAnchor="middle"
-              fontSize={countSize}
-              style={{ fill: "var(--gray-11)", fontVariantNumeric: "tabular-nums" }}
-            >
-              {fmtInt(activityCounts[n.name] ?? 0)}
-            </text>
+            {activityCounts && (
+              <text
+                x={c.x}
+                y={top + lines.length * lh + countSize}
+                textAnchor="middle"
+                fontSize={countSize}
+                style={{ fill: "var(--gray-11)", fontVariantNumeric: "tabular-nums" }}
+              >
+                {fmtInt(activityCounts[n.name] ?? 0)}
+              </text>
+            )}
           </g>
         );
       })}
@@ -283,14 +337,58 @@ function MapScene({
   );
 }
 
+type FullJourneys = Required<Journeys>;
+
+function withJourneyDefaults(j: Journeys): FullJourneys {
+  let lo = Number.POSITIVE_INFINITY;
+  let hi = Number.NEGATIVE_INFINITY;
+  if (j.min_ms == null || j.max_ms == null) {
+    for (const journey of j.journeys) {
+      for (const [, t] of journey.events) {
+        if (t < lo) lo = t;
+        if (t > hi) hi = t;
+      }
+    }
+  }
+  return {
+    journeys: j.journeys,
+    total: j.total ?? j.journeys.length,
+    min_ms: j.min_ms ?? (Number.isFinite(lo) ? lo : 0),
+    max_ms: j.max_ms ?? (Number.isFinite(hi) ? hi : 0),
+  };
+}
+
 /**
  * Cases (or objects, colored by type) moving over the DFG (or OC-DFG) along the real timeline. A
  * token travels an arc between the times of the two events, so busy arcs fill with waiting work and
  * activities glow as work reaches them.
+ * Honors: colorOf, format.date, viz, routing.
  */
-export function ProcessMapAnimation({ data, ...config }: ProcessMapAnimationProps) {
-  const { source: fullSource, journeys: allJourneys } = data;
+export function ProcessMapAnimation({
+  data,
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
+  autoPlay,
+  ...config
+}: ProcessMapAnimationProps) {
+  const { source: input, types: inputTypes, journeys: rawJourneys } = data;
   const cfg = useViewerConfig(config);
+  const [controls, set] = useControls(
+    DEFAULT_PROCESS_MAP_ANIMATION_CONTROLS,
+    { controls: controlled, onControlsChange, defaultControls },
+    PLAYBACK_TRANSIENT,
+  );
+  const { fullSource, counted } = useMemo(() => {
+    if ("object_type_to_dfg" in input) {
+      const { ocdfg, counted } = normalizeOcDfg(input);
+      const types = inputTypes ?? Object.keys(ocdfg.object_type_to_dfg).sort();
+      return { fullSource: { kind: "ocdfg", data: ocdfg, types } as DfgSource, counted };
+    }
+    const { dfg, counted } = normalizeDfg(input);
+    return { fullSource: { kind: "dfg", data: dfg } as DfgSource, counted };
+  }, [input, inputTypes]);
+  const allJourneys = useMemo(() => withJourneyDefaults(rawJourneys), [rawJourneys]);
   const typeCounts = useMemo(() => {
     const m = new Map<string, number>();
     for (const j of allJourneys.journeys)
@@ -299,11 +397,11 @@ export function ProcessMapAnimation({ data, ...config }: ProcessMapAnimationProp
   }, [allJourneys]);
   // Types with few objects (often resources such as employees) touch every activity and tangle the
   // map, so by default only types with at least 5% of the objects are shown.
-  const typeSet = typeCounts
-    .map(([t]) => t)
-    .sort()
-    .join("\u0000");
-  const [picked, setPicked] = useKeyedState<string[] | null>(typeSet, null);
+  const picked = useMemo(() => {
+    const known = controls.shownTypes?.filter((t) => typeCounts.some(([k]) => k === t));
+    return known?.length ? known : null;
+  }, [controls.shownTypes, typeCounts]);
+  const setPicked = (shownTypes: string[]) => set({ shownTypes });
   const shownTypes = useMemo(() => {
     if (picked) return picked;
     const n = allJourneys.journeys.length;
@@ -317,7 +415,7 @@ export function ProcessMapAnimation({ data, ...config }: ProcessMapAnimationProp
         : fullSource,
     [fullSource, shownTypes],
   );
-  const journeys = useMemo<Journeys>(
+  const journeys = useMemo<FullJourneys>(
     () =>
       fullSource.kind === "ocdfg"
         ? {
@@ -329,6 +427,7 @@ export function ProcessMapAnimation({ data, ...config }: ProcessMapAnimationProp
         : allJourneys,
     [fullSource.kind, allJourneys, shownTypes],
   );
+  const typesFixed = isFixedControl(controlled, onControlsChange, "shownTypes");
   const toggleType = (t: string) => {
     if (!shownTypes.includes(t)) setPicked([...shownTypes, t]);
     else if (shownTypes.length > 1) setPicked(shownTypes.filter((x) => x !== t));
@@ -339,21 +438,27 @@ export function ProcessMapAnimation({ data, ...config }: ProcessMapAnimationProp
     () => (source.kind === "dfg" ? source.data.activities : ocActivityCounts(source.data, source.types)),
     [source],
   );
+  const { edgeSlider, direction } = controls;
   const run = useCallback(async () => {
     const arcs = source.kind === "dfg" ? caseArcs(source.data) : ocArcs(source.data, source.types);
-    const kept = selectArcs(arcs, null, activityCounts).kept;
-    const model = shownModel(source, kept);
-    const looks = arcLooks(kept, "count", sourceCounter(arcs, activityCounts));
-    const lay = (direction: "TB" | "LR") =>
+    const kept = selectArcs(arcs, counted ? edgeSlider : Number.MAX_SAFE_INTEGER, activityCounts).kept;
+    const model = shownModel(source, kept, kept.length >= arcs.length);
+    const looks = arcLooks(kept, "count", sourceCounter(arcs, activityCounts), { counted });
+    const view = { routing: cfg.routing, counts: counted, terminals: sourceHasTerminals(source) };
+    const lay = (direction: LayoutDirection) =>
       layoutDfg(
         cfg.viz,
         model,
-        dfgBuildOptions(model, kept, looks, activityCounts, { direction, routing: cfg.routing }),
+        dfgBuildOptions(model, kept, looks, activityCounts, { ...view, direction }),
         kept,
       );
     const [tb, lr] = await Promise.all([lay("TB"), lay("LR")]);
-    return { tb, lr, counts: new Map(kept.map((a) => [a.key, a.count])) };
-  }, [source, activityCounts, cfg.viz, cfg.routing]);
+    return {
+      tb,
+      lr,
+      counts: counted ? new Map(kept.map((a) => [a.key, a.count])) : new Map<string, number>(),
+    };
+  }, [source, activityCounts, counted, cfg.viz, cfg.routing, edgeSlider]);
   // The map of the previous types stays up while the new one is laid out; it is looked up by name,
   // so the new journeys still find their nodes.
   const { latest: layouts, error } = useAsyncResult(run);
@@ -365,8 +470,9 @@ export function ProcessMapAnimation({ data, ...config }: ProcessMapAnimationProp
       const b = l.layout.bounds;
       return Math.min(box.w / (b.max.x - b.min.x + 64), (box.h - 64) / (b.max.y - b.min.y + 64));
     };
-    return { laid: fit(layouts.lr) > fit(layouts.tb) ? layouts.lr : layouts.tb, counts: layouts.counts };
-  }, [layouts, box]);
+    const lr = direction ? direction === "LR" : fit(layouts.lr) > fit(layouts.tb);
+    return { laid: lr ? layouts.lr : layouts.tb, counts: layouts.counts };
+  }, [layouts, box, direction]);
 
   const activityColor = useMemo(
     () => (a: string) => cfg.colorOf?.("activity", a) ?? colorForKey("activity", a) ?? "#888888",
@@ -402,12 +508,12 @@ export function ProcessMapAnimation({ data, ...config }: ProcessMapAnimationProp
           laid={laid.laid}
           shortcuts={built.shortcuts}
           arcCounts={laid.counts}
-          activityCounts={activityCounts}
+          activityCounts={counted ? activityCounts : null}
           activityColor={activityColor}
           typeColor={typeColor}
         />
       ) : null,
-    [laid, built, activityCounts, activityColor, typeColor],
+    [laid, built, activityCounts, counted, activityColor, typeColor],
   );
 
   const objects = typeCounts.length > 0;
@@ -435,6 +541,8 @@ export function ProcessMapAnimation({ data, ...config }: ProcessMapAnimationProp
         unit={objects ? "objects" : "cases"}
         range={[journeys.min_ms - lead, journeys.max_ms + lead]}
         formatDate={cfg.format?.date}
+        {...playbackProps(controls, set, isFixedControl(controlled, onControlsChange, "speed"))}
+        autoPlay={autoPlay}
         legend={
           <Flex direction="column" gap="2">
             <Flex gap="3" align="center" wrap="wrap">
@@ -444,10 +552,11 @@ export function ProcessMapAnimation({ data, ...config }: ProcessMapAnimationProp
                     key={t}
                     type="button"
                     onClick={() => toggleType(t)}
+                    disabled={typesFixed}
                     title={shownTypes.includes(t) ? `Hide ${t}` : `Show ${t}`}
                     style={{
                       all: "unset",
-                      cursor: "pointer",
+                      cursor: typesFixed ? "default" : "pointer",
                       padding: "2px 8px",
                       borderRadius: 999,
                       border: "1px solid var(--gray-a5)",
@@ -466,7 +575,11 @@ export function ProcessMapAnimation({ data, ...config }: ProcessMapAnimationProp
               {sampled
                 ? `${fmtInt(allJourneys.journeys.length)} of ${fmtInt(allJourneys.total)} ${objects ? "objects" : "cases"}, spread over time`
                 : `${fmtInt(allJourneys.total)} ${objects ? "objects" : "cases"}`}
-              {objects ? " · click a type to show or hide it" : " · scroll to zoom, drag to pan"}
+              {objects
+                ? typesFixed
+                  ? ""
+                  : " · click a type to show or hide it"
+                : " · scroll to zoom, drag to pan"}
             </Text>
             {built.shortcuts.length > 0 && (
               <Text size="1" color="gray">

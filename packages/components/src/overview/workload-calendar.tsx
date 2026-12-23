@@ -19,8 +19,8 @@ import {
   ToolbarDivider,
   useChartTooltip,
 } from "../kit";
-import { useViewSetting } from "../viewer/view-state";
-import type { ViewerProps } from "../viewer/viewer-config";
+import { type EngineViewProps, LoadGate, useLoad } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
 
 export interface WorkloadGroup {
   key: string;
@@ -49,33 +49,85 @@ function sumCounts(groups: WorkloadGroup[]): number[] {
 }
 
 export interface WorkloadControls {
-  /** The attribute the groups are of, one of `groupByOptions`. */
-  groupBy?: string;
-  /** IANA zone the counts are in, or `RECORDED_TIME` for each event's own offset. */
-  timeZone?: string;
+  /** The attribute the groups are of, one of `groupByOptions`; null for the first. Engine
+   *  parameter. Default null. */
+  groupBy: string | null;
+  /** IANA zone the counts are in, or `RECORDED_TIME` for each event's own offset. Engine
+   *  parameter. Default `RECORDED_TIME`. */
+  timeZone: string;
+  /** The group shown (a `WorkloadGroup.key`); null for all. Display setting. Default null. */
+  group: string | null;
 }
 
-export interface WorkloadCalendarProps extends ViewerProps<Workload> {
+export const DEFAULT_WORKLOAD_CONTROLS: WorkloadControls = {
+  groupBy: null,
+  timeZone: RECORDED_TIME,
+  group: null,
+};
+
+const ENGINE: readonly (keyof WorkloadControls)[] = ["groupBy", "timeZone"];
+
+interface WorkloadOptions {
   /** What the groups are, e.g., "Activity". */
   groupLabel?: string;
-  /** The attributes the host can group by; with `onControlsChange` and a `groupBy`, a menu offers them. */
+  /** The attributes the host can group by, offered in a menu. Default: none, menu hidden. */
   groupByOptions?: Option<string>[];
-  controls?: WorkloadControls;
-  /** With it, a menu offers `groupByOptions` and a picker the time zones. */
-  onControlsChange?: (next: WorkloadControls) => void;
 }
 
-/** Events by weekday and hour of day, with the hourly profile above and daily totals beside. */
-export function WorkloadCalendar({
+/** Props of {@link WorkloadCalendar}. `groupBy` and `timeZone` are engine parameters: their
+ *  pickers are interactive with `onControlsChange` or `load` unless pinned in `controls` without
+ *  `onControlsChange`. Otherwise `groupBy` shows as plain text and the time-zone picker is hidden
+ *  (the toolbar end names the zone). `group` is interactive without a handler, and read-only when
+ *  pinned without `onControlsChange`. View-state keys: `groupBy`, `timeZone`, `group`. One `ViewStateProvider` serves
+ *  one view. */
+export type WorkloadCalendarProps = EngineViewProps<Workload, WorkloadControls> & WorkloadOptions;
+
+/** Events by weekday and hour of day, with the hourly profile above and daily totals beside.
+ *  Honors: none of the ViewerConfig fields. */
+export function WorkloadCalendar(props: WorkloadCalendarProps) {
+  const { data, load, controls: controlled, onControlsChange, defaultControls, ...rest } = props;
+  const [controls, set] = useControls(DEFAULT_WORKLOAD_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const state = useLoad(data, load, controls, ENGINE);
+  const editable = onControlsChange !== undefined || load !== undefined;
+  return (
+    <LoadGate state={state} label="counting events">
+      {(d) => (
+        <WorkloadBody
+          {...rest}
+          data={d}
+          controls={controls}
+          set={set}
+          editable={editable}
+          fixed={(k) => isFixedControl(controlled, onControlsChange, k)}
+        />
+      )}
+    </LoadGate>
+  );
+}
+
+function WorkloadBody({
   data,
   groupLabel = "Activity",
   groupByOptions,
-  controls = {},
-  onControlsChange,
-}: WorkloadCalendarProps) {
-  const { groupBy } = controls;
-  const timeZone = controls.timeZone ?? RECORDED_TIME;
-  const [selected, setSelected] = useViewSetting<string>("workload.group", ALL);
+  controls,
+  set,
+  editable,
+  fixed,
+}: WorkloadOptions & {
+  data: Workload;
+  controls: WorkloadControls;
+  set: (patch: Partial<WorkloadControls>) => void;
+  editable: boolean;
+  fixed: (k: keyof WorkloadControls) => boolean;
+}) {
+  const { timeZone } = controls;
+  const groupBy = controls.groupBy ?? groupByOptions?.[0]?.value;
+  const selected = controls.group ?? ALL;
+  const setSelected = (g: string) => set({ group: g === ALL ? null : g });
   const [hover, setHover] = useState<{ d: number; h: number } | null>(null);
   const { show, hide, tooltip } = useChartTooltip();
   const group = data.groups.find((g) => g.key === selected);
@@ -90,7 +142,6 @@ export function WorkloadCalendar({
       />
     );
   }
-
   const hourTotals = Array.from({ length: 24 }, (_, h) => sum(DAYS.map((_d, d) => counts[d * 24 + h])));
   const dayTotals = DAYS.map((_d, d) => sum(counts.slice(d * 24, d * 24 + 24)));
   const total = sum(dayTotals);
@@ -125,13 +176,14 @@ export function WorkloadCalendar({
           </Text>
         }
       >
-        {groupByOptions && onControlsChange && groupBy && (
+        {groupByOptions && groupBy !== undefined && (
           <>
             <OptionMenu
               label="Group by"
               value={groupBy}
               options={groupByOptions}
-              onChange={(g) => onControlsChange({ ...controls, groupBy: g })}
+              onChange={(g) => set({ groupBy: g, group: null })}
+              readOnly={!editable || fixed("groupBy")}
             />
             <ToolbarDivider />
           </>
@@ -141,14 +193,16 @@ export function WorkloadCalendar({
           value={group ? selected : ALL}
           options={groupOptions}
           onChange={setSelected}
+          readOnly={fixed("group")}
         />
-        {onControlsChange && (
+        {/* Read-only, the time zone is stated in the toolbar's end text. */}
+        {editable && !fixed("timeZone") && (
           <>
             <ToolbarDivider />
             <span title={dateOnly ? "This log has dates only, so a time zone does not apply" : undefined}>
               <TimeZonePicker
                 value={timeZone}
-                onChange={(zone) => onControlsChange({ ...controls, timeZone: zone })}
+                onChange={(zone) => set({ timeZone: zone })}
                 disabled={dateOnly}
               />
             </span>

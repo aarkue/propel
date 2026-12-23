@@ -14,9 +14,12 @@ import {
 } from "@r4pm/components/petri";
 import type { Edge } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Ocpn } from "./viz";
+import type { Ocpn, OcpnInput } from "./viz";
+import { normalizeOcpn } from "./petri/ocpn-input";
 import { layoutOcpn, ocpnOverlays, useOtColor } from "./petri/ocpn-view";
-import { colorForSeed, useViewerConfig, type ViewerProps } from "./viewer/viewer-config";
+import { colorForSeed, type FlowProps, useViewerConfig, type ViewerProps } from "./viewer/viewer-config";
+import type { ControlsProps } from "./viewer/loadable";
+import { useControls } from "./viewer/view-state";
 import { useRegisterExport, type VectorExportSource } from "./viewer/export";
 import {
   ObjectCentricSequence,
@@ -40,7 +43,33 @@ function firingObjects(typeOf: Map<string, string>, firing: OcpnFiring): OcSeque
   return [...typeById].map(([id, objectType]) => ({ id, objectType }));
 }
 
-export interface ObjectCentricPetriNetSimulatorProps extends ViewerProps<Ocpn> {
+/** The state of the object-centric token game. Both fields are transient: controllable, but never
+ *  kept in the view state. */
+export interface ObjectCentricPetriNetSimulatorControls {
+  /** Token (object) ids per place id; null for the initial marking. Default null. */
+  marking: Record<string, string[]> | null;
+  /** The steps fired so far; null for none. Default null. */
+  trace: OcSequenceStep[] | null;
+}
+
+export const DEFAULT_OCPN_SIMULATOR_CONTROLS: ObjectCentricPetriNetSimulatorControls = {
+  marking: null,
+  trace: null,
+};
+
+const SIM_TRANSIENT: readonly (keyof ObjectCentricPetriNetSimulatorControls)[] = ["marking", "trace"];
+
+/** `data` may omit the markings ({@link OcpnInput}); without an initial marking the net starts empty.
+ *  A new `data` resets marking and trace. There is no forced firing: a firing consumes and produces
+ *  concrete object ids, which a missing input token does not have. */
+export interface ObjectCentricPetriNetSimulatorProps
+  extends ViewerProps<Ocpn | OcpnInput>,
+    ControlsProps<ObjectCentricPetriNetSimulatorControls> {
+  /** Called after each firing with the transition id and the marking it left. */
+  onFire?: (transitionId: string, marking: Record<string, string[]>) => void;
+  /** Settings of the React Flow canvas, merged over the simulator's own (`nodesDraggable: false`,
+   *  `zoomOnDoubleClick: false`; see {@link FlowProps}). */
+  flowProps?: FlowProps;
   /** Decide which tokens fire together; defaults to consume-all on variable arcs. */
   fire?: OcpnFireGuard;
   /** Explicit, meaningful initial token ids per place (overrides generated ids). */
@@ -63,6 +92,8 @@ function seedMarking(ocpn: Ocpn, explicit?: Record<string, string[]>): TokenMark
   return out;
 }
 
+const NO_STEPS: OcSequenceStep[] = [];
+
 const shortId = (id: string): string => {
   const i = id.lastIndexOf("#");
   return i >= 0 ? id.slice(i + 1) : id.slice(0, 3);
@@ -72,26 +103,29 @@ const shortId = (id: string): string => {
  * Readonly object-centric Petri net where clicking an enabled transition fires it.
  * Tokens carry ids (object instances); variable arcs consume all tokens by default,
  * overridable via the `fire` guard.
+ * Honors: colorOf, viz.
  */
 export function ObjectCentricPetriNetSimulator(props: ObjectCentricPetriNetSimulatorProps) {
-  const { data: ocpn, fire, initialTokens, renderToken, onSaveAsLog, exportKey } = props;
+  const { data, fire, initialTokens, renderToken, onSaveAsLog, exportKey, onFire, flowProps } = props;
+  const ocpn = useMemo(() => normalizeOcpn(data), [data]);
   const cfg = useViewerConfig(props);
   const { viz } = cfg;
   const otColor = useOtColor(cfg.colorOf);
 
   const initial = useMemo(() => seedMarking(ocpn, initialTokens), [ocpn, initialTokens]);
-  const [marking, setMarking] = useState<TokenMarking>(initial);
-  const [trace, setTrace] = useState<OcSequenceStep[]>([]);
+  const [controls, set] = useControls(DEFAULT_OCPN_SIMULATOR_CONTROLS, props, SIM_TRANSIENT);
+  const marking: TokenMarking = controls.marking ?? initial;
+  const trace = controls.trace ?? NO_STEPS;
   const [base, setBase] = useState<PetriElements>({ nodes: [], edges: [] });
 
-  const reset = useCallback(() => {
-    setMarking(initial);
-    setTrace([]);
-  }, [initial]);
+  const reset = useCallback(() => set({ marking: null, trace: null }), [set]);
+  // A new net starts over; the first one keeps a marking or trace the host passed.
+  const shownInitial = useRef(initial);
   useEffect(() => {
-    setMarking(initial);
-    setTrace([]);
-  }, [initial]);
+    if (shownInitial.current === initial) return;
+    shownInitial.current = initial;
+    reset();
+  }, [initial, reset]);
 
   useEffect(() => {
     let cancelled = false;
@@ -180,21 +214,24 @@ export function ObjectCentricPetriNetSimulator(props: ObjectCentricPetriNetSimul
             onClick: () => {
               const res = fireOcpnDetailed(ocpn, marking, n.id, { guard: fire });
               if (!res) return;
-              setMarking(res.marking);
-              setTrace((tr) => [
-                ...tr,
-                {
-                  transitionId: n.id,
-                  label: labelOf.get(n.id) ?? null,
-                  objects: firingObjects(typeOf, res.firing),
-                },
-              ]);
+              set((prev) => ({
+                marking: res.marking,
+                trace: [
+                  ...(prev.trace ?? NO_STEPS),
+                  {
+                    transitionId: n.id,
+                    label: labelOf.get(n.id) ?? null,
+                    objects: firingObjects(typeOf, res.firing),
+                  },
+                ],
+              }));
+              onFire?.(n.id, res.marking);
             },
           },
         };
       }),
     }),
-    [base, ocpn, marking, fire, labelOf, typeOf],
+    [base, ocpn, marking, fire, labelOf, typeOf, set, onFire],
   );
 
   const displayRef = useRef(display);
@@ -243,7 +280,7 @@ export function ObjectCentricPetriNetSimulator(props: ObjectCentricPetriNetSimul
           edges={display.edges}
           placeOverlay={placeOverlay}
           arcOverlay={arcOverlay}
-          flowProps={{ nodesDraggable: false, zoomOnDoubleClick: false }}
+          flowProps={{ nodesDraggable: false, zoomOnDoubleClick: false, ...flowProps }}
         />
       </div>
       <div

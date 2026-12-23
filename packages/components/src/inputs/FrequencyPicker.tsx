@@ -11,8 +11,10 @@ import {
 } from "react";
 import { PiCheck, PiMagnifyingGlass } from "react-icons/pi";
 import {
-  type FreqItem,
+  type CountedItem,
+  type FreqItems,
   filterByQuery,
+  itemsHaveCounts,
   normalizeItems,
   sortByCountDesc,
   sortByName,
@@ -34,25 +36,27 @@ function withAlpha(color: string, alphaHex: string): string {
 }
 
 /** Number of leading (most-frequent) rows that are all selected. */
-function selectedPrefix(sorted: FreqItem[], value: Set<string>): number {
+function selectedPrefix(sorted: CountedItem[], value: Set<string>): number {
   let k = 0;
   while (k < sorted.length && value.has(sorted[k].key)) k++;
   return k;
 }
 
 export interface FrequencyPickerProps {
-  items: FreqItem[] | Record<string, number>;
+  /** The rows: items with optional counts, a count per key, or names only. Without a count for
+   *  every item, `showCounts`, `showBars` and `showCutoff` default to false and `sort` to "name". */
+  items: FreqItems;
   value: Set<string>;
   onChange: (next: Set<string>) => void;
   mode?: "multi" | "single";
   searchable?: boolean;
   showBars?: boolean;
-  /** Show the draggable top-N cutoff rail. Turn off when items have no meaningful frequency. */
+  /** Show the draggable top-N cutoff rail. Default: true if every item has a count. */
   showCutoff?: boolean;
-  /** Show the per-row count number. Turn off for count-less items (name-only entities). */
+  /** Show the per-row count number. Default: true if every item has a count. */
   showCounts?: boolean;
-  /** Row order. "count" (default) sorts by frequency desc; "name" sorts alphabetically -- use the
-   *  latter for count-less items, where a frequency order (and the cutoff rail) is meaningless. */
+  /** Row order. "count" sorts by frequency desc, "name" alphabetically. Default: "count" if every
+   *  item has a count, else "name". */
   sort?: "count" | "name";
   /** Scope passed to the shared colorOf resolver (e.g. "activity", "objectType"). */
   scope?: string;
@@ -70,15 +74,20 @@ export function FrequencyPicker({
   onChange,
   mode = "multi",
   searchable = true,
-  showBars = true,
-  showCutoff = true,
-  showCounts = true,
-  sort = "count",
+  showBars: showBarsProp,
+  showCutoff: showCutoffProp,
+  showCounts: showCountsProp,
+  sort: sortProp,
   scope = "activity",
   colorOf,
   emptyText = "No items available",
   autoFocus = false,
 }: FrequencyPickerProps) {
+  const counted = useMemo(() => itemsHaveCounts(items), [items]);
+  const showBars = showBarsProp ?? counted;
+  const showCutoff = showCutoffProp ?? counted;
+  const showCounts = showCountsProp ?? counted;
+  const sort = sortProp ?? (counted ? "count" : "name");
   const cfg = useViewerConfig({ colorOf });
   const colorFor = (key: string): string => cfg.colorOf?.(scope, key) ?? FALLBACK_COLOR;
 

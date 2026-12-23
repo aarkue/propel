@@ -22,59 +22,116 @@ import {
 import { useAsyncResult, useElementSize } from "../kit/hooks";
 import { fitView, usePanZoom } from "../kit/pan-zoom";
 import { MOVE_TERMS, moveColor, moveLabel } from "../shared/move-terms";
-import { useViewSetting } from "../viewer/view-state";
+import type { ControlsProps } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import {
+  DEFAULT_PLAYBACK_CONTROLS,
+  PLAYBACK_TRANSIENT,
+  type PlaybackControls,
+  playbackProps,
+} from "./playback";
 import { useViewerConfig, type ViewerConfig, type ViewerProps } from "../viewer/viewer-config";
-import { layoutModel, type ModelLayout, type Ocpn, type Point } from "../viz";
+import { layoutModel, type ModelLayout, type Ocpn, type OcpnInput, type Point } from "../viz";
+import { normalizeOcpn } from "../petri/ocpn-input";
 import { type AnimatedNode, TokenAnimator, type Trip } from "./TokenAnimator";
 import { FitLabel } from "../kit/fit-label";
 import { type FlowFiring, type FlowGeometry, spreadSpot, tokenFlow } from "./token-flow";
 
+/** One transition firing of a replayed object. */
 export interface OcpnReplayFiring {
+  /** Index into `ocpn.transitions`. */
   transition: number;
+  /** When it fired, in ms. */
   time: number;
+  /** Matches an event of the object (synchronous move); false for a skipped step (model move).
+   *  Silent transitions draw as fitting either way. */
   sync: boolean;
 }
 
+/** The objects of an OCEL replayed on an object-centric Petri net, one alignment per object. */
 export interface OcpnReplay {
+  /** One entry per replayed object (may be a sample of `total_objects`). */
   journeys: {
+    /** Object id. */
     id: string;
     object_type: string;
+    /** Firings in time order. */
     firings: OcpnReplayFiring[];
+    /** Events the net could not follow, as `[activity, time in ms]`. */
     log_moves?: [string, number][];
   }[];
+  /** Objects in the log; the view shows "N of total" when `journeys` holds fewer. */
   total_objects: number;
+  /** Start of the animated time range, in ms. */
   min_ms: number;
+  /** End of the animated time range, in ms. */
   max_ms: number;
+  /** Conformance per object type, for the conformance tab. */
   types: {
     object_type: string;
+    /** Objects of this type. */
     objects: number;
+    /** Fitness in [0, 1]; null when unknown. */
     fitness?: number | null;
+    /** Share of fully fitting objects in [0, 1]; null when unknown. */
     perfectly_fitting?: number | null;
     unaligned: number;
+    /** Log moves per activity, as `[activity, count]`; the view lists the first four. */
     log_moves: [string, number][];
   }[];
+  /** Per transition and object type: how often it fired with a matching event (`sync`) and
+   *  without one (`model`, a skipped step). */
   transitions: { transition: number; object_type: string; sync: number; model: number }[];
+  /** Waiting at the activities that involve several object types, from the first ready type to
+   *  the last. */
   sync: {
     activity: string;
+    /** Index into `ocpn.transitions` of the activity's transition, if any. */
     transition?: number | null;
+    /** Events of the activity the waits are over. */
     events: number;
     median_wait_ms: number;
     p90_wait_ms: number;
     mean_wait_ms: number;
+    /** How often each object type was the last one ready, as `[object type, events]`, most
+     *  frequent first. */
     last_ready: [string, number][];
+    /** Events where all object types were ready at once. */
     simultaneous: number;
   }[];
 }
 
 export interface OcpnAnimationData {
-  ocpn: Ocpn;
+  /** The net the replay ran on. Markings may be omitted ({@link OcpnInput}). */
+  ocpn: Ocpn | OcpnInput;
   replay: OcpnReplay;
 }
 
-export type OcpnAnimationProps = ViewerProps<OcpnAnimationData>;
+export type OcpnAnimationTab = "replay" | "conformance";
+
+/** The tab and playback of the OCPN animation. Also its view-state keys (but `time`, see
+ *  {@link PlaybackControls}). */
+export interface OcpnAnimationControls extends PlaybackControls {
+  /** Default "replay". */
+  tab: OcpnAnimationTab;
+}
+
+export const DEFAULT_OCPN_ANIMATION_CONTROLS: OcpnAnimationControls = {
+  ...DEFAULT_PLAYBACK_CONTROLS,
+  tab: "replay",
+};
+
+/** Props of {@link OcpnAnimation}. View-state keys: `tab`, `speed` (`time` is transient). One
+ *  `ViewStateProvider` serves one view. */
+export interface OcpnAnimationProps
+  extends ViewerProps<OcpnAnimationData>,
+    ControlsProps<OcpnAnimationControls> {
+  /** Start playing when shown. Default false. */
+  autoPlay?: boolean;
+}
 
 type Laid = ModelLayout<"ocpn">;
-type Tab = "replay" | "conformance";
+type Tab = OcpnAnimationTab;
 const TABS: Option<Tab>[] = [
   { value: "replay", label: "Replay" },
   { value: "conformance", label: "Conformance" },
@@ -356,11 +413,26 @@ function useOcpnLayout(ocpn: Ocpn, viz: ViewerConfig["viz"]) {
  * Objects replayed on an object-centric Petri net: tokens move per object type through its places
  * and meet at shared transitions. The conformance tab shows each type's fitness, where the net had
  * to skip steps, and how long object types wait for each other where they synchronize.
+ * Honors: colorOf, format.date, format.duration, viz.
  */
-export function OcpnAnimation({ data, ...config }: OcpnAnimationProps) {
-  const { ocpn, replay } = data;
+export function OcpnAnimation({
+  data,
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
+  autoPlay,
+  ...config
+}: OcpnAnimationProps) {
+  const { ocpn: input, replay } = data;
+  const ocpn = useMemo(() => normalizeOcpn(input), [input]);
   const cfg = useViewerConfig(config);
-  const [tab, setTab] = useViewSetting<Tab>("ocpnAnimation.tab", "replay");
+  const [controls, set] = useControls(
+    DEFAULT_OCPN_ANIMATION_CONTROLS,
+    { controls: controlled, onControlsChange, defaultControls },
+    PLAYBACK_TRANSIENT,
+  );
+  const { tab } = controls;
+  const setTab = (tab: Tab) => set({ tab });
   const { laid, error, lookups } = useOcpnLayout(ocpn, cfg.viz);
   // As hex, since the place fills derive a light shade from it.
   const colorOf = useMemo(() => {
@@ -410,7 +482,13 @@ export function OcpnAnimation({ data, ...config }: OcpnAnimationProps) {
   return (
     <Flex direction="column" style={{ height: "100%", minHeight: 0 }}>
       <Toolbar>
-        <Segmented value={tab} options={TABS} onChange={setTab} aria-label="View" />
+        <Segmented
+          value={tab}
+          options={TABS}
+          onChange={setTab}
+          readOnly={isFixedControl(controlled, onControlsChange, "tab")}
+          aria-label="View"
+        />
       </Toolbar>
       <div style={{ flex: 1, minHeight: 0 }}>
         {tab === "replay" ? (
@@ -422,6 +500,8 @@ export function OcpnAnimation({ data, ...config }: OcpnAnimationProps) {
             formatDate={cfg.format?.date}
             nodes={nodes}
             unit="tokens"
+            {...playbackProps(controls, set, isFixedControl(controlled, onControlsChange, "speed"))}
+            autoPlay={autoPlay}
             legend={
               <span style={{ display: "inline-flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
                 {types.map((t) => (

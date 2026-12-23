@@ -19,7 +19,9 @@ import {
   type OcelSchemaPathConnector,
   type OcelSchemaPathNode,
 } from "../ocel-schema-path/OcelSchemaPath";
-import { useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
+import { type ControlsProps, type EngineViewProps, LoadGate, useLoad } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import { useViewerConfig, type ViewerConfig } from "../viewer/viewer-config";
 
 /** An event or object type, as the engine names a path's end. */
 export type PathSchemaType = { Event: string } | { Object: string };
@@ -53,10 +55,11 @@ export interface PathSchemaResult {
 }
 
 export interface PathSchemaControls {
-  /** A {@link pathSchemaTypeKey}; null for the first of `typeOptions`. */
-  source?: string | null;
-  /** A {@link pathSchemaTypeKey}; null for any type. */
-  target?: string | null;
+  /** A {@link pathSchemaTypeKey}; null for the first of `typeOptions`. Default null. */
+  source: string | null;
+  /** A {@link pathSchemaTypeKey}; null for any type. Default null. */
+  target: string | null;
+  /** The longest path, in steps. Default 3. */
   maxLength: number;
 }
 
@@ -68,17 +71,33 @@ export const pathSchemaTypeKey = (r: PathSchemaType) => ("Event" in r ? `e:${r.E
 export const pathSchemaTypeRef = (key: string): PathSchemaType =>
   key.startsWith("e:") ? { Event: key.slice(2) } : { Object: key.slice(2) };
 
-/** The source, target and length pickers, also usable outside the view (e.g., in a panel header). */
+export interface PathSchemaSelectorsProps extends ControlsProps<PathSchemaControls> {
+  typeOptions: Option<string>[];
+  /** Make the pickers interactive. Default: true when `onControlsChange` is given, else the values
+   *  show as plain text. */
+  editable?: boolean;
+  /** Pickers shown as plain text even when `editable`. Default: the fields in `controls` when
+   *  `onControlsChange` is absent. For a wrapping view that passes its full state as `controls`. */
+  fixedControls?: Partial<Record<keyof PathSchemaControls, boolean>>;
+}
+
+/** The source, target and length pickers, also usable outside the view (e.g., in a panel header).
+ *  Fields left out of `controls` are kept like the view's (same view-state keys). */
 export function PathSchemaSelectors({
   typeOptions,
-  controls,
+  controls: controlled,
   onControlsChange,
-}: {
-  typeOptions: Option<string>[];
-  controls: PathSchemaControls;
-  onControlsChange?: (next: PathSchemaControls) => void;
-}) {
-  const set = (patch: Partial<PathSchemaControls>) => onControlsChange?.({ ...controls, ...patch });
+  defaultControls,
+  editable = onControlsChange !== undefined,
+  fixedControls,
+}: PathSchemaSelectorsProps) {
+  const [controls, set] = useControls(DEFAULT_PATH_SCHEMA_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const readOnly = (k: keyof PathSchemaControls) =>
+    !editable || (fixedControls ? !!fixedControls[k] : isFixedControl(controlled, onControlsChange, k));
   return (
     <>
       <OptionMenu
@@ -86,7 +105,7 @@ export function PathSchemaSelectors({
         value={controls.source ?? typeOptions[0]?.value}
         options={typeOptions}
         onChange={(source) => set({ source })}
-        disabled={!onControlsChange}
+        readOnly={readOnly("source")}
       />
       <OptionMenu
         label="To"
@@ -96,7 +115,7 @@ export function PathSchemaSelectors({
           ...typeOptions,
         ]}
         onChange={(t) => set({ target: t === "__any__" ? null : t })}
-        disabled={!onControlsChange}
+        readOnly={readOnly("target")}
       />
       <ToolbarDivider />
       <OptionMenu
@@ -108,22 +127,30 @@ export function PathSchemaSelectors({
           description: n > 4 ? "Many paths, slower" : undefined,
         }))}
         onChange={(n) => set({ maxLength: Number(n) })}
-        disabled={!onControlsChange}
+        readOnly={readOnly("maxLength")}
       />
     </>
   );
 }
 
-export interface PathSchemasViewProps extends ViewerProps<PathSchemaResult> {
+interface PathSchemasOptions {
   /** Show the source, target and length pickers in the toolbar. Default true. */
   selectors?: boolean;
   /** The types a path can start or end at, keyed by {@link pathSchemaTypeKey}. */
   typeOptions: Option<string>[];
-  /** The event types, to tell them apart from object types in a path. */
-  eventTypes: string[];
-  controls?: PathSchemaControls;
-  onControlsChange?: (next: PathSchemaControls) => void;
+  /** The event types, to tell them apart from object types inside a path. Default: the `e:` keys of
+   *  `typeOptions` and the event types the paths start or end at. Pass it when a path can pass
+   *  through an event type that is neither. */
+  eventTypes?: string[];
 }
+
+/** Props of {@link PathSchemasView}. All {@link PathSchemaControls} are engine parameters: the
+ *  pickers are interactive with `onControlsChange` or `load` unless pinned in `controls` without
+ *  `onControlsChange`, else plain text. View-state keys: the
+ *  fields of `PathSchemaControls`. One `ViewStateProvider` serves one view. */
+export type PathSchemasViewProps = EngineViewProps<PathSchemaResult, PathSchemaControls> & PathSchemasOptions;
+
+const ENGINE: readonly (keyof PathSchemaControls)[] = ["source", "target", "maxLength"];
 
 const COLUMNS = ["Path", "Support", "Coverage", "Selectivity", "Reach", "Exclusivity", "Median time"];
 /** A cell tint for a value in 0..1. */
@@ -155,20 +182,63 @@ function parse(
 /**
  * How the types of an OCEL connect: every relation path from a source type (to a target type),
  * ranked by how many sources it covers and how selective it is, with the time it spans between events.
+ * Honors: colorOf, format.duration.
  */
-export function PathSchemasView({
+export function PathSchemasView(props: PathSchemasViewProps) {
+  const { data, load, controls: controlled, onControlsChange, defaultControls, ...rest } = props;
+  const [controls, set] = useControls(DEFAULT_PATH_SCHEMA_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const state = useLoad(data, load, controls, ENGINE);
+  const editable = onControlsChange !== undefined || load !== undefined;
+  return (
+    <LoadGate state={state} label="finding paths">
+      {(d) => (
+        <PathSchemasBody
+          {...rest}
+          data={d}
+          controls={controls}
+          set={editable ? set : undefined}
+          fixedControls={{
+            source: isFixedControl(controlled, onControlsChange, "source"),
+            target: isFixedControl(controlled, onControlsChange, "target"),
+            maxLength: isFixedControl(controlled, onControlsChange, "maxLength"),
+          }}
+        />
+      )}
+    </LoadGate>
+  );
+}
+
+function PathSchemasBody({
   data,
   typeOptions,
   eventTypes,
-  controls = DEFAULT_PATH_SCHEMA_CONTROLS,
-  onControlsChange,
+  controls,
+  set,
   selectors = true,
+  fixedControls,
   ...config
-}: PathSchemasViewProps) {
+}: PathSchemasOptions &
+  ViewerConfig & {
+    data: PathSchemaResult;
+    controls: PathSchemaControls;
+    set?: (patch: Partial<PathSchemaControls>) => void;
+    fixedControls: Partial<Record<keyof PathSchemaControls, boolean>>;
+  }) {
   const cfg = useViewerConfig(config);
   const duration = cfg.format?.duration ?? formatDuration;
   const { show, hide, tooltip } = useChartTooltip();
-  const events = useMemo(() => new Set(eventTypes), [eventTypes]);
+  const events = useMemo(() => {
+    if (eventTypes) return new Set(eventTypes);
+    const out = new Set<string>();
+    for (const o of typeOptions) if (o.value.startsWith("e:")) out.add(o.value.slice(2));
+    for (const sc of data.schemas)
+      for (const end of [sc.source, sc.target]) if (end && "Event" in end) out.add(end.Event);
+    return out;
+  }, [eventTypes, typeOptions, data.schemas]);
   const rows = useMemo(
     () =>
       data.schemas
@@ -200,7 +270,9 @@ export function PathSchemasView({
           <PathSchemaSelectors
             typeOptions={typeOptions}
             controls={controls}
-            onControlsChange={onControlsChange}
+            onControlsChange={set}
+            editable={set !== undefined}
+            fixedControls={fixedControls}
           />
         )}
       </Toolbar>

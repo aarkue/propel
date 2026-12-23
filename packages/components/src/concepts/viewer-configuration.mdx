@@ -21,7 +21,7 @@ import { wasmViz } from "@r4pm/components/viz/wasm";
 Every field is optional and falls back to a sensible default, with one exception. Graph viewers need
 `viz` to lay out their graphs and to export SVG, because the core does not include rust4pm's
 visualization. Without it they place their nodes in a plain row, column or grid. See
-[Graph Layout](?path=/docs/getting-started-graph-layout--docs).
+[Graph Layout & Export](?path=/docs/getting-started-graph-layout-export--docs).
 
 ## `ViewerProps<T>`
 
@@ -31,14 +31,15 @@ What every registry viewer receives.
 interface ViewerProps<T> extends ViewerConfig {
   /** The typed binding result this viewer renders. */
   data: T;
-  /** Source object handle, for drill-down. */
+  /** Opaque host id passed through for drill-down; the viewers do not read it. */
   handle?: string;
 }
 ```
 
-A few viewers are pure renderers with no interactive surface. Those take `StaticViewerProps<T>`
-(`{ data: T }`). `colorOf`, `onSelect`, `actions` and `format` do nothing there, and the type says so
-before you try.
+`FitnessView`, `LogSummary`, `JSONViewer` and `OCELCountInfo` take no viewer config: their props
+build on `StaticViewerProps<T>` (`{ data: T }`). The other viewers take `ViewerProps<T>`, but not every one
+reads every field: `onSelect` and `actions` apply only to views with clickable elements (see the
+scope table below), and `format.number` is not read by any built-in viewer yet.
 
 ## `ViewerConfig`
 
@@ -51,14 +52,15 @@ interface ViewerConfig {
   onSelect?: (target: ViewerTarget) => void;
   onElementContextMenu?: (target: ViewerTarget, event: { clientX: number; clientY: number }) => void;
   viz?: VizTransport; // rust4pm's visualization: graph layout and SVG export
-  routing?: "diagonal" | "orthogonal"; // edge routing of the process maps
+  routing?: EdgeRouting; // "diagonal" | "orthogonal", edge routing of the process maps
 }
 ```
 
 ### `colorOf` (`ColorResolver`)
 
 Resolves a CSS color for a domain key. The same activity or object type then looks the same in every
-viewer. Return `undefined` to fall back to the built-in deterministic palette.
+viewer. Return `undefined` to fall back to the built-in deterministic palette for that key; every
+viewer applies this fallback.
 
 ```ts
 type ColorResolver = (scope: string, key: string) => string | undefined;
@@ -74,11 +76,14 @@ Shared value formatters. Unset fields keep the viewer's own formatting. Between 
 
 ```ts
 interface ViewerFormat {
-  number?: (n: number) => string;
+  number?: (n: number) => string; // not read by the built-in viewers yet
   date?: (ms: number) => string;
+  dateTime?: (ms: number) => string; // times of day; falls back to `date`
   duration?: (ms: number) => string;
 }
 ```
+
+`dateTime` is read by `ExecutionGraphView`, `ObjectLifelinesView` and `ViolationExplorer`.
 
 ### `actions` (`ViewerAction[]`)
 
@@ -89,7 +94,7 @@ interface ViewerAction {
   id: string;
   label: string;
   icon?: ComponentType<{ size?: number }>;
-  scope?: string; // limit to one target kind; undefined = any element
+  scope?: string | string[]; // limit to these target kinds; undefined = any element
   run: (target: ViewerTarget) => void;
 }
 ```
@@ -106,7 +111,7 @@ building a fully custom menu instead of using `actions`. Both receive a
 export. Pass the embedded `wasmViz` from `@r4pm/components/viz/wasm`, or a transport to a backend that
 runs the bindings. `routing` sets how the DFG, OC-DFG and OCEL type graph route their edges
 (`"diagonal"` or `"orthogonal"`). Full guide:
-[Graph Layout](?path=/docs/getting-started-graph-layout--docs).
+[Graph Layout & Export](?path=/docs/getting-started-graph-layout-export--docs).
 
 ## `ViewerTarget`
 
@@ -124,32 +129,24 @@ Scopes emitted today:
 
 | Scope | Key | Emitted by |
 | --- | --- | --- |
-| `"activity"` | activity name | DFG / OC-DFG node click and context menu |
-| `"time-range"` | `"<startMs>/<endMs>"` | dotted chart selection |
+| `"activity"` | activity name | DFG, OC-DFG and `DfgDiffViewer` nodes, `LogVariants` chips, process tree leaves (data `{ path }`), event types in `OcelTypeGraph` |
+| `"objectType"` | object type | object types in `OcelTypeGraph` |
+| `"transition"`, `"place"` | node id | `PetriNetViewer`, `ObjectCentricPetriNetViewer` |
+| `"variant"` | index into `variant_alignments` | `AlignmentListViewer` rows |
+| `"object"` | object id (data `{ objectType }`) | `ViolationExplorer` |
+| `"reflowCell"` | `activity + "\n" + objectType` | `ReflowView` cells |
+| `"time-range"` | `"<startMs>/<endMs>"` | `DottedChart` selection |
 
 Treat `scope` as an open string. Match the ones you handle and ignore the rest.
 
-## Persisted display settings
+## Settings of a view
 
-Viewers keep small display choices in local state: DFG metric and direction, edge cutoff, export row
-limit. Wrap them in a `ViewStateProvider` to own that state yourself and a panel comes back the way
-the user left it.
-
-```tsx
-import { ViewStateProvider } from "@r4pm/components";
-
-<ViewStateProvider viewState={saved} onViewStateChange={setSaved}>
-  <DFGViewer data={dfg} />
-</ViewStateProvider>;
-```
-
-`viewState` is an opaque `Record<string, unknown>`. Persist it as JSON. With no provider the
-underlying `useViewSetting(key, initial)` hook behaves as plain `useState` and viewers work unwrapped.
-Use the same hook in your own components to keep their settings in the same bag.
+The settings a user can change in a view (e.g., the direction of a DFG) are not part of the shared
+configuration. Each view takes them as its own typed `controls`, see
+[Controls](?path=/docs/getting-started-controls--docs).
 
 ## See also
 
-- [Sizing & Layout](?path=/docs/getting-started-sizing-layout--docs): giving a viewer a box to render into.
+- [Controls](?path=/docs/getting-started-controls--docs): the settings of each view, and saving them.
 - [Coloring](?path=/docs/getting-started-coloring--docs): palettes, scopes and shade helpers.
-- [Graph Layout](?path=/docs/getting-started-graph-layout--docs): wiring the `viz` field.
-- [Image Export](?path=/docs/getting-started-image-export--docs): making a viewer exportable.
+- [Graph Layout & Export](?path=/docs/getting-started-graph-layout-export--docs): the `viz` field and image export.

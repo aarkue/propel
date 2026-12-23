@@ -51,7 +51,7 @@ export function OcelEditorPanel(props: IDockviewPanelProps) {
     <OcelEditor
       model={model}
       onChange={setModel}
-      actions={
+      toolbarEnd={
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <TextField.Root
             size="1"

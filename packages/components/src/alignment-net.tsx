@@ -1,20 +1,23 @@
 import { VariantSelect } from "./shared/VariantSelect";
 import { Badge, Text } from "@r4pm/components/ui";
-import { useMemo } from "react";
-import { useViewSetting } from "./viewer/view-state";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { ControlsProps } from "./viewer/loadable";
+import { isFixedControl, useControls } from "./viewer/view-state";
 import { type MoveKind, MoveGlyphIcon, resolveMove } from "./shared/TraceAlignmentStrip";
 import { MOVE_TERMS, moveColor } from "./shared/move-terms";
 import { AlignmentStrip } from "./shared/AlignmentStrip";
 import { RankedBarList } from "./shared/RankedBarList";
-import { useViewerConfig, type ViewerProps } from "./viewer/viewer-config";
+import { useViewerConfig, ViewerConfigProvider, type ViewerProps } from "./viewer/viewer-config";
 import { colorToHex } from "./dfg/util/colors";
 import { Bar, fmtInt, Metric, MetricRow, type Option, scoreTone, Section, Segmented } from "./kit";
 import { PetriNetViewer, type PetriNet, type PetriNetOverlay, type SvgBox } from "./petri-net";
-import type {
-  AlignmentAggregate,
-  LogAlignments,
-  PrecisionSummary,
-  VariantAlignmentResult,
+import {
+  type AlignmentAggregate,
+  aggregateAlignments,
+  type LogAlignments,
+  type PrecisionSummary,
+  type VariantAlignmentResult,
 } from "./shared/alignment-types";
 import { TransitionLabel } from "./petri/editor/helpers/transition-label";
 import type { ElementStyle } from "./viz";
@@ -83,16 +86,15 @@ function deviationRows(net: PetriNet, aggregated: AlignmentAggregate): Deviation
   return rows;
 }
 
-/** Synchronous, skipped (model-only) and not-followed (log-only) moves of one activity. */
+/** Fires of one transition: in sync with an event, or without one (model moves). */
 interface Moves {
   sync: number;
   model: number;
-  log: number;
 }
 
 /** A thin stacked bar of `m`, ProM style. */
 function MovesBar({ m, style }: { m: Moves; style?: React.CSSProperties }) {
-  const total = m.sync + m.model + m.log;
+  const total = m.sync + m.model;
   if (total === 0) return null;
   return (
     <div
@@ -105,7 +107,7 @@ function MovesBar({ m, style }: { m: Moves; style?: React.CSSProperties }) {
         ...style,
       }}
     >
-      {(["sync", "model", "log"] as const).map((k) =>
+      {(["sync", "model"] as const).map((k) =>
         m[k] > 0 ? (
           <div key={k} style={{ width: `${(m[k] / total) * 100}%`, background: moveColor(k) }} />
         ) : null,
@@ -116,13 +118,13 @@ function MovesBar({ m, style }: { m: Moves; style?: React.CSSProperties }) {
 
 /** `MovesBar` for the exported image, at the bottom of a transition's `box`. */
 function movesBarSvg(m: Moves, box: SvgBox, clipId: string): string {
-  const total = m.sync + m.model + m.log;
+  const total = m.sync + m.model;
   if (total === 0) return "";
   const x = box.x + 6;
   const width = box.width - 12;
   const y = box.y + box.height - 10;
   let at = x;
-  const parts = (["sync", "model", "log"] as const)
+  const parts = (["sync", "model"] as const)
     .filter((k) => m[k] > 0)
     .map((k) => {
       const w = (m[k] / total) * width;
@@ -133,24 +135,143 @@ function movesBarSvg(m: Moves, box: SvgBox, clipId: string): string {
   return `<clipPath id="${clipId}"><rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${width.toFixed(2)}" height="5" rx="2.5"/></clipPath><g clip-path="url(#${clipId})">${parts.join("")}</g>`;
 }
 
-const movesTitle = (label: string, m: Moves, sharedLog: number) =>
-  `${label}: ${fmtInt(m.sync)} fit, ${fmtInt(m.model)} missing events (model moves), ${
-    sharedLog > 0
-      ? `and ${fmtInt(sharedLog)} extra events of this activity, not shown on the bar: more than one transition has this label`
-      : `${fmtInt(m.log)} extra events (log moves)`
-  }`;
+/** The counts of a transition and its activity, shown while the pointer is over the transition.
+ *  Rendered into the themed root, so that later nodes of the net do not cover it. */
+function MovesCard({
+  label,
+  m,
+  extra,
+  shared,
+  children,
+}: {
+  label: string;
+  m: Moves;
+  extra: number;
+  shared: boolean;
+  children: React.ReactNode;
+}) {
+  const [at, setAt] = useState<{ rect: DOMRect; root: Element } | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  // The node's drag handle lies above the content, so the pointer is tracked on the node itself.
+  useEffect(() => {
+    const node = ref.current?.closest(".react-flow__node");
+    if (!node) return;
+    const enter = () =>
+      setAt({ rect: node.getBoundingClientRect(), root: node.closest(".radix-themes") ?? document.body });
+    const leave = () => setAt(null);
+    node.addEventListener("mouseenter", enter);
+    node.addEventListener("mouseleave", leave);
+    return () => {
+      node.removeEventListener("mouseenter", enter);
+      node.removeEventListener("mouseleave", leave);
+    };
+  }, []);
+  const fires = m.sync + m.model;
+  const row = (kind: MoveKind, n: number, of = "") => (
+    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <span style={{ color: moveColor(kind), display: "inline-flex" }}>
+        <MoveGlyphIcon kind={kind} size={11} />
+      </span>
+      <span style={{ flex: 1 }}>{MOVE_TERMS[kind].name}</span>
+      <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fmtInt(n)}</span>
+      <span style={{ color: "var(--gray-10)", minWidth: 112 }}>{of}</span>
+    </div>
+  );
+  return (
+    <div ref={ref} style={{ position: "absolute", inset: 0 }}>
+      {children}
+      {at &&
+        createPortal(
+          <div
+            style={{
+              position: "fixed",
+              top: at.rect.bottom + 8,
+              left: at.rect.left + at.rect.width / 2,
+              transform: "translateX(-50%)",
+              width: 260,
+              padding: "6px 10px",
+              borderRadius: 8,
+              background: "var(--color-panel-solid)",
+              boxShadow: "var(--shadow-4)",
+              color: "var(--gray-12)",
+              fontSize: 12,
+              display: "flex",
+              flexDirection: "column",
+              gap: 3,
+              zIndex: 1000,
+              pointerEvents: "none",
+            }}
+          >
+            <div style={{ fontWeight: 600, marginBottom: 2 }}>{label}</div>
+            {row("sync", m.sync, `of ${fmtInt(fires)} executions`)}
+            {row("model", m.model, `of ${fmtInt(fires)} executions`)}
+            {extra > 0 &&
+              (shared
+                ? row("log", extra, "label is shared")
+                : row("log", extra, `of ${fmtInt(m.sync + extra)} events`))}
+            {extra > 0 && shared && (
+              <div style={{ color: "var(--gray-10)", fontSize: 11 }}>
+                More than one transition has this label, so its extra events show on none of them.
+              </div>
+            )}
+          </div>,
+          at.root,
+        )}
+    </div>
+  );
+}
+
+const roundPct = (x: number) => `${Math.round(x * 100)}%`;
+
+/** The extra events of a transition's activity, as a thin pill on its top edge, filled by their
+ *  share of the activity's events. */
+function ExtraChip({ share }: { share: number }) {
+  const c = moveColor("log");
+  return (
+    <span
+      style={{
+        position: "absolute",
+        top: -4,
+        right: 8,
+        width: 22,
+        height: 6,
+        borderRadius: 3,
+        overflow: "hidden",
+        background: "var(--color-panel-solid)",
+        // An inset shadow, not a border: a background under a border would leave a gap at the corners.
+        boxShadow: `inset 0 0 0 1px ${c}`,
+        pointerEvents: "none",
+      }}
+    >
+      <span style={{ display: "block", height: "100%", width: roundPct(share), background: c }} />
+    </span>
+  );
+}
+
+/** `ExtraChip` for the exported image. */
+function extraChipSvg(share: number, box: SvgBox): string {
+  const width = 22;
+  const x = box.x + box.width - 8 - width;
+  const y = box.y - 4;
+  const id = `extra-${x.toFixed(0)}-${y.toFixed(0)}`;
+  const c = moveColor("log");
+  const rect = (w: number, attrs: string) =>
+    `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="6" ${attrs}/>`;
+  return `<clipPath id="${id}">${rect(width, 'rx="3"')}</clipPath>${rect(width, 'rx="3" fill="#ffffff"')}${rect(width * share, `fill="${c}" clip-path="url(#${id})"`)}${rect(width, `rx="3" fill="none" stroke="${c}"`)}`;
+}
 
 /**
- * Overlay putting each labeled transition's moves on it as a bar (ProM style): in sync, skipped by
- * the log, and events of its activity the model could not follow. Extra events belong to an activity,
- * not a transition, so they show only on the one transition with that label. A transition without deviations
- * is outlined in the sync color, one with deviations in the color of its more frequent deviation,
- * filled more strongly the larger their share. Transitions no trace reached are dimmed.
+ * Overlay putting each labeled transition's fires on it as a bar (ProM style): in sync, or skipped
+ * by the log. A transition without missing events is outlined in the sync color, one with missing
+ * events in the model move color, filled more strongly the larger their share. Extra events (log
+ * moves) belong to an activity, not a transition, so they show as a chip only on the one transition
+ * with that label. Transitions no trace reached are dimmed.
  */
 function buildAggregateOverlay(net: PetriNet, aggregated: AlignmentAggregate): PetriNetOverlay {
   const transitionStyle: Record<string, ElementStyle> = {};
   const moves: Record<string, Moves> = {};
-  const sharedLog: Record<string, number> = {};
+  const extra: Record<string, number> = {};
+  const shared: Record<string, boolean> = {};
   const transitionsWith = new Map<string, number>();
   for (const { label } of net.transitions)
     if (label) transitionsWith.set(label, (transitionsWith.get(label) ?? 0) + 1);
@@ -162,13 +283,12 @@ function buildAggregateOverlay(net: PetriNet, aggregated: AlignmentAggregate): P
       continue;
     }
     if (isSilent(net, id) || !label) continue;
-    const logMoves = aggregated.log_move_counts[label] ?? 0;
-    const unique = transitionsWith.get(label) === 1;
-    const m = { sync: stats.sync_fires, model: stats.model_fires, log: unique ? logMoves : 0 };
+    const m = { sync: stats.sync_fires, model: stats.model_fires };
     moves[id] = m;
-    sharedLog[id] = unique ? 0 : logMoves;
-    const share = (m.model + m.log) / (m.sync + m.model + m.log);
-    const c = share === 0 ? SYNC_RGB : hexToRgb(moveColor(m.model >= m.log ? "model" : "log"));
+    extra[id] = aggregated.log_move_counts[label] ?? 0;
+    shared[id] = transitionsWith.get(label) !== 1;
+    const share = m.model / (m.sync + m.model);
+    const c = share === 0 ? SYNC_RGB : hexToRgb(moveColor("model"));
     transitionStyle[id] = { stroke: hex(c), stroke_width: 2, fill: hex(c, 0.06 + 0.3 * share) };
   }
   return {
@@ -176,23 +296,34 @@ function buildAggregateOverlay(net: PetriNet, aggregated: AlignmentAggregate): P
       const elementStyle = transitionStyle[t.id];
       const m = moves[t.id];
       const label = t.label ?? "";
+      const chip = m && !shared[t.id] ? extra[t.id] : 0;
+      const chipShare = chip > 0 ? chip / (m.sync + chip) : 0;
       return {
         elementStyle,
         style: elementStyle?.fill ? { fontWeight: 600 } : undefined,
         renderContent: m
           ? () => (
-              <>
-                <TransitionLabel
-                  label={label}
-                  marginBottom={6}
-                  title={movesTitle(label, m, sharedLog[t.id])}
-                />
+              <MovesCard label={label} m={m} extra={extra[t.id]} shared={shared[t.id]}>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    height: "100%",
+                  }}
+                >
+                  <TransitionLabel label={label} marginBottom={6} />
+                </div>
                 <MovesBar m={m} style={{ position: "absolute", left: 6, right: 6, bottom: 5 }} />
-              </>
+                {chip > 0 && <ExtraChip share={chipShare} />}
+              </MovesCard>
             )
           : undefined,
         exportDecoration: m
-          ? (box) => movesBarSvg(m, box, `moves-${t.id.replace(/[^\w-]/g, "_")}`)
+          ? (box) =>
+              movesBarSvg(m, box, `moves-${t.id.replace(/[^\w-]/g, "_")}`) +
+              (chip > 0 ? extraChipSvg(chipShare, box) : "")
           : undefined,
       };
     },
@@ -543,7 +674,7 @@ function DeviationBarRow({
 
 const logMoveColor = () => moveColor("log");
 
-function AggregatedPanel({ data }: { data: LogAlignments }) {
+function AggregatedPanel({ data }: { data: LogAlignments & { aggregated: AlignmentAggregate } }) {
   const rows = useMemo(() => deviationRows(data.net, data.aggregated), [data.net, data.aggregated]);
   const logMoves = useMemo(
     () => Object.entries(data.aggregated.log_move_counts).sort((a, b) => b[1] - a[1]),
@@ -584,8 +715,8 @@ function AggregatedPanel({ data }: { data: LogAlignments }) {
       )}
 
       <Section
-        title="Transitions by deviation"
-        subtitle="Share of firings without a matching event (missing events)"
+        title="Missing events (model moves)"
+        subtitle="Share of executions without a matching event, by transition"
       >
         {rows.length === 0 ? (
           <Text size="1" color="gray">
@@ -616,10 +747,11 @@ interface VariantPanelProps {
   data: LogAlignments;
   selectedIdx: number;
   onSelect: (idx: number) => void;
+  selectFixed: boolean;
   variantsByFreq: Array<{ variant: VariantAlignmentResult; idx: number }>;
 }
 
-function VariantPanel({ data, selectedIdx, onSelect, variantsByFreq }: VariantPanelProps) {
+function VariantPanel({ data, selectedIdx, onSelect, selectFixed, variantsByFreq }: VariantPanelProps) {
   const selected = data.variant_alignments[selectedIdx];
   const cost = selected && "Ok" in selected.result ? selected.result.Ok.cost : null;
   const errored = selected ? "Err" in selected.result : false;
@@ -651,6 +783,7 @@ function VariantPanel({ data, selectedIdx, onSelect, variantsByFreq }: VariantPa
           variants={options}
           value={selectedPos >= 0 ? selectedPos : null}
           onChange={(i) => onSelect(variantsByFreq[i].idx)}
+          disabled={selectFixed}
         />
       </div>
 
@@ -699,16 +832,59 @@ function VariantPanel({ data, selectedIdx, onSelect, variantsByFreq }: VariantPa
   );
 }
 
-type Mode = "aggregated" | "variant" | "precision";
+export type AlignmentNetMode = "aggregated" | "variant" | "precision";
+type Mode = AlignmentNetMode;
 const MODES: Option<Mode>[] = [
   { value: "aggregated", label: "Fitness" },
   { value: "variant", label: "By variant" },
   { value: "precision", label: "Precision" },
 ];
 
-/** Petri net + analysis sidebar: fitness colors transitions by deviation rate, by-variant replays one trace's alignment path, precision marks the behavior the log never takes. */
-export function AlignmentNetViewer({ data }: ViewerProps<LogAlignments>) {
-  const [mode, setMode] = useViewSetting<Mode>("mode", "aggregated");
+/** The analysis shown by the alignment net viewer. Also its view-state keys. */
+export interface AlignmentNetControls {
+  /** Fitness colors transitions by deviation rate, "variant" replays one variant's alignment,
+   *  "precision" (with `precision` data) marks behavior the log never takes. Default
+   *  "aggregated". */
+  mode: AlignmentNetMode;
+  /** The replayed variant, an index into `variant_alignments`; null for the most frequent.
+   *  Default null. */
+  variant: number | null;
+}
+
+export const DEFAULT_ALIGNMENT_NET_CONTROLS: AlignmentNetControls = { mode: "aggregated", variant: null };
+
+/** Props of {@link AlignmentNetViewer}. The config (`colorOf`, `viz`, `onSelect`, ...) reaches the
+ *  Petri net and the panels. View-state keys: `mode`, `variant`. One `ViewStateProvider` serves one
+ *  view. */
+export interface AlignmentNetViewerProps
+  extends ViewerProps<LogAlignments>,
+    ControlsProps<AlignmentNetControls> {
+  /** Show the side panel (mode switch, statistics, variant list). Default true. */
+  panel?: boolean;
+}
+
+/** Petri net + analysis sidebar: fitness colors transitions by deviation rate, by-variant replays one trace's alignment path, precision marks the behavior the log never takes.
+ *  Honors: colorOf, alignmentStyle, onSelect (transition, place), actions, onElementContextMenu, viz. */
+export function AlignmentNetViewer({
+  data: input,
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
+  panel = true,
+  ...config
+}: AlignmentNetViewerProps) {
+  const cfg = useViewerConfig(config);
+  const data = useMemo<LogAlignments & { aggregated: AlignmentAggregate }>(
+    () => ({ ...input, aggregated: input.aggregated ?? aggregateAlignments(input.variant_alignments) }),
+    [input],
+  );
+  const [controls, set] = useControls(DEFAULT_ALIGNMENT_NET_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const { mode } = controls;
+  const setMode = (mode: Mode) => set({ mode });
 
   const aggregateOverlay = useMemo(
     () => buildAggregateOverlay(data.net, data.aggregated),
@@ -723,7 +899,8 @@ export function AlignmentNetViewer({ data }: ViewerProps<LogAlignments>) {
     [data.variant_alignments],
   );
 
-  const [variantIdx, setVariantIdx] = useViewSetting<number>("variantIdx", variantsByFreq[0]?.idx ?? 0);
+  const variantIdx = controls.variant ?? variantsByFreq[0]?.idx ?? 0;
+  const setVariantIdx = (variant: number) => set({ variant });
   const selectedVariant = data.variant_alignments[variantIdx];
   const fired = useMemo(
     () => (selectedVariant ? firedTransitions(selectedVariant, data.net) : []),
@@ -745,73 +922,79 @@ export function AlignmentNetViewer({ data }: ViewerProps<LogAlignments>) {
         : variantOverlay;
 
   return (
-    <div className="flex flex-col sm:flex-row" style={{ width: "100%", height: "100%", minHeight: 256 }}>
-      <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-        <div style={{ flex: 1, minHeight: 0 }}>
-          <PetriNetViewer data={data.net} overlay={overlay} />
+    <ViewerConfigProvider value={cfg}>
+      <div className="flex flex-col sm:flex-row" style={{ width: "100%", height: "100%", minHeight: 256 }}>
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <PetriNetViewer data={data.net} overlay={overlay} />
+          </div>
+          {shownMode === "aggregated" && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                padding: "8px 12px",
+                borderTop: "1px solid var(--gray-a4)",
+              }}
+            >
+              <MovesLegend />
+              {missing.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                  <Text size="2" weight="medium" style={{ color: `var(--${MOVE_TERMS.log.color}-11)` }}>
+                    Not in the model:
+                  </Text>
+                  {missing.map(([a, n]) => (
+                    <Badge key={a} color={MOVE_TERMS.log.color} variant="soft" size="2">
+                      {a} · {fmtInt(n)}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
-        {shownMode === "aggregated" && (
+
+        {panel && (
           <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-              padding: "8px 12px",
-              borderTop: "1px solid var(--gray-a4)",
-            }}
+            className="min-h-0 flex-1 border-t border-[var(--gray-4)] sm:w-1/3 sm:flex-none sm:shrink-0 sm:border-t-0 sm:border-l"
+            style={{ display: "flex", flexDirection: "column", overflow: "hidden" }}
           >
-            <MovesLegend />
-            {missing.length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-                <Text size="2" weight="medium" style={{ color: `var(--${MOVE_TERMS.log.color}-11)` }}>
-                  Not in the model:
-                </Text>
-                {missing.map(([a, n]) => (
-                  <Badge key={a} color={MOVE_TERMS.log.color} variant="soft" size="2">
-                    {a} · {fmtInt(n)}
-                  </Badge>
-                ))}
-              </div>
-            )}
+            <div
+              style={{
+                padding: "8px 12px",
+                borderBottom: "1px solid var(--gray-4)",
+                flexShrink: 0,
+              }}
+            >
+              <Segmented
+                value={shownMode}
+                options={data.precision ? MODES : MODES.filter((m) => m.value !== "precision")}
+                onChange={setMode}
+                readOnly={isFixedControl(controlled, onControlsChange, "mode")}
+                fill
+                aria-label="Analysis"
+              />
+            </div>
+
+            <div style={{ flex: 1, overflowY: "auto", padding: "12px 12px 16px" }}>
+              {shownMode === "precision" && data.precision ? (
+                <PrecisionPanel precision={data.precision} />
+              ) : shownMode === "aggregated" ? (
+                <AggregatedPanel data={data} />
+              ) : (
+                <VariantPanel
+                  data={data}
+                  selectedIdx={variantIdx}
+                  onSelect={setVariantIdx}
+                  selectFixed={isFixedControl(controlled, onControlsChange, "variant")}
+                  variantsByFreq={variantsByFreq}
+                />
+              )}
+            </div>
           </div>
         )}
       </div>
-
-      <div
-        className="min-h-0 flex-1 border-t border-[var(--gray-4)] sm:w-1/3 sm:flex-none sm:shrink-0 sm:border-t-0 sm:border-l"
-        style={{ display: "flex", flexDirection: "column", overflow: "hidden" }}
-      >
-        <div
-          style={{
-            padding: "8px 12px",
-            borderBottom: "1px solid var(--gray-4)",
-            flexShrink: 0,
-          }}
-        >
-          <Segmented
-            value={shownMode}
-            options={data.precision ? MODES : MODES.filter((m) => m.value !== "precision")}
-            onChange={setMode}
-            fill
-            aria-label="Analysis"
-          />
-        </div>
-
-        <div style={{ flex: 1, overflowY: "auto", padding: "12px 12px 16px" }}>
-          {shownMode === "precision" && data.precision ? (
-            <PrecisionPanel precision={data.precision} />
-          ) : shownMode === "aggregated" ? (
-            <AggregatedPanel data={data} />
-          ) : (
-            <VariantPanel
-              data={data}
-              selectedIdx={variantIdx}
-              onSelect={setVariantIdx}
-              variantsByFreq={variantsByFreq}
-            />
-          )}
-        </div>
-      </div>
-    </div>
+    </ViewerConfigProvider>
   );
 }

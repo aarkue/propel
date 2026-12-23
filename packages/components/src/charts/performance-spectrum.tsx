@@ -2,17 +2,27 @@ import { Button, Flex, Text } from "@r4pm/components/ui";
 import { useEffect, useRef, useState } from "react";
 import { PiArrowDown, PiMagnifyingGlassMinus } from "react-icons/pi";
 import { EmptyState } from "../feedback/EmptyState";
-import { fmtInt, formatDuration, LegendItem, Toolbar, useChartTooltip } from "../kit";
+import { fmtInt, formatDuration, LegendItem, ReadOnlyValue, Toolbar, useChartTooltip } from "../kit";
 import { VariantSelect } from "../shared/VariantSelect";
 import { useElementSize, useKeyedState } from "../kit/hooks";
 import { timeTickLabel, timeTicks } from "../kit/time-axis";
-import { useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
+import { type EngineViewProps, LoadGate, useLoad } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import { useViewerConfig, type ViewerConfig, ViewerConfigProvider } from "../viewer/viewer-config";
 
+/** One step `from -> to` of the path. */
 export interface SpectrumSegment {
+  /** Activity at the top of the band. */
   from: string;
+  /** Activity at the bottom of the band. */
   to: string;
+  /** Passages of all cases through this step. */
   count: number;
+  /** Passages to draw as `[time of from, time of to]` in ms. May be a sample (fewer than `count`);
+   *  the view then says how many it drew. */
   lines: [number, number][];
+  /** 25th, 50th and 75th percentile of the passage durations in ms, over all `count` passages
+   *  (not only `lines`); they set the four color classes. */
   quartiles: [number, number, number];
 }
 
@@ -26,15 +36,18 @@ export interface PerformanceSpectrum {
 }
 
 export interface PerformanceSpectrumControls {
-  /** The activities of the path; null for the host's choice. */
-  path?: string[] | null;
+  /** The activities of the path; null for the host's choice. Default null. */
+  path: string[] | null;
 }
 
-export interface PerformanceSpectrumViewProps extends ViewerProps<PerformanceSpectrum> {
-  controls?: PerformanceSpectrumControls;
-  /** When given, a menu picks the path among the top variants. */
-  onControlsChange?: (next: PerformanceSpectrumControls) => void;
-}
+export const DEFAULT_PERFORMANCE_SPECTRUM_CONTROLS: PerformanceSpectrumControls = { path: null };
+
+const ENGINE: readonly (keyof PerformanceSpectrumControls)[] = ["path"];
+
+/** Props of {@link PerformanceSpectrumView}. `path` is an engine parameter: with
+ *  `onControlsChange` or `load` a menu picks it among the top variants unless it is pinned in
+ *  `controls` without `onControlsChange`, else the path shows as plain text. View-state key: `path`. One `ViewStateProvider` serves one view. */
+export type PerformanceSpectrumViewProps = EngineViewProps<PerformanceSpectrum, PerformanceSpectrumControls>;
 
 const LABEL_W = 230;
 const BAND_H = 104;
@@ -53,14 +66,35 @@ function durationClass(d: number, q: [number, number, number]): number {
  * the time of `a` (top) to the time of `b` (bottom), colored by how fast it was within the segment.
  * Parallel lines are steady work, fans are queues building up, lines meeting in a point are batches.
  * Drag across the chart to zoom into a time window.
+ * Honors: format.duration, colorOf (the path menu).
  */
-export function PerformanceSpectrumView({
+export function PerformanceSpectrumView(props: PerformanceSpectrumViewProps) {
+  const { data, load, controls: controlled, onControlsChange, defaultControls, ...config } = props;
+  const [controls, set] = useControls(DEFAULT_PERFORMANCE_SPECTRUM_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const state = useLoad(data, load, controls, ENGINE);
+  const editable =
+    (onControlsChange !== undefined || load !== undefined) &&
+    !isFixedControl(controlled, onControlsChange, "path");
+  return (
+    <LoadGate state={state} label="computing the spectrum">
+      {(d) => <SpectrumBody {...config} data={d} set={editable ? set : undefined} />}
+    </LoadGate>
+  );
+}
+
+function SpectrumBody({
   data,
-  controls,
-  onControlsChange,
-  format,
-}: PerformanceSpectrumViewProps) {
-  const cfg = useViewerConfig({ format });
+  set,
+  ...config
+}: ViewerConfig & {
+  data: PerformanceSpectrum;
+  set?: (patch: Partial<PerformanceSpectrumControls>) => void;
+}) {
+  const cfg = useViewerConfig(config);
   const duration = cfg.format?.duration ?? formatDuration;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { ref: plotRef, element: plotEl, size } = useElementSize<HTMLDivElement>();
@@ -125,14 +159,30 @@ export function PerformanceSpectrumView({
         </Flex>
       }
     >
-      <VariantSelect
-        variants={data.top_variants}
-        totalCases={data.num_cases}
-        value={currentKey >= 0 ? currentKey : null}
-        onChange={(i) => onControlsChange?.({ ...controls, path: data.top_variants[i]?.activities ?? null })}
-        placeholder={`Custom path, ${data.path.length} steps`}
-        disabled={!onControlsChange}
-      />
+      {set ? (
+        // VariantSelect colors its chips from the provider; pass on this view's merged config.
+        <ViewerConfigProvider value={cfg}>
+          <VariantSelect
+            variants={data.top_variants}
+            totalCases={data.num_cases}
+            value={currentKey >= 0 ? currentKey : null}
+            onChange={(i) => set({ path: data.top_variants[i]?.activities ?? null })}
+            placeholder={`Custom path, ${data.path.length} steps`}
+          />
+        </ViewerConfigProvider>
+      ) : (
+        <ReadOnlyValue
+          label="Path"
+          value={
+            <span
+              style={{ maxWidth: 420, overflow: "hidden", textOverflow: "ellipsis" }}
+              title={data.path.join(" -> ")}
+            >
+              {data.path.join(" -> ")}
+            </span>
+          }
+        />
+      )}
       {window_ && (
         <Button size="1" variant="soft" onClick={() => setWindow(null)}>
           <PiMagnifyingGlassMinus /> Reset zoom

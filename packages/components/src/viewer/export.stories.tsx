@@ -30,9 +30,9 @@ const box = {
 } as const;
 
 const meta = {
-  title: "Getting Started/Image Export",
+  title: "Getting Started/Graph Layout & Export",
   component: ViewerExportFrame,
-  // The concepts page (concepts/image-export.mdx) is this component's docs page, so skip autodocs
+  // The concepts page (concepts/graph-layout-export.mdx) is this component's docs page, so skip autodocs
   // rather than generate a second entry under the same title.
   tags: ["!autodocs"],
   // "pad" and not "canvas": a canvas frame supplies a ViewerExportFrame of its own, and these

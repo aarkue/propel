@@ -12,6 +12,7 @@ import {
   type VizTransport,
 } from "../viz";
 import { flattenColor, mix } from "../dfg/util/colors";
+import type { LayoutDirection } from "../viewer/viewer-config";
 import { ACT_NODE_HEIGHT, ACT_NODE_WIDTH } from "./ActivityNode";
 import { normalizeLabel } from "./arc-convert";
 import {
@@ -52,12 +53,12 @@ export type DeclareBuildOptions = {
 /** The build options for the view settings. Backward arcs always rank backwards, so EP/DP arcs
  *  do not turn the drawing around. */
 export function declareBuildOptions(view: {
-  direction: "RIGHT" | "DOWN";
+  direction: LayoutDirection;
   textLabels: boolean;
   combineEfEp: boolean;
 }): DeclareBuildOptions {
   return {
-    direction: view.direction === "DOWN" ? "topbottom" : "leftright",
+    direction: view.direction === "TB" ? "topbottom" : "leftright",
     labels: view.textLabels ? "names" : "dots",
     merge_mirrored_arcs: view.combineEfEp,
     reverse_backward_arcs: true,

@@ -1,7 +1,7 @@
 import { IconButton, Spinner, Text } from "@r4pm/components/ui";
 import { useEffect, useMemo, useState } from "react";
 import { PiX } from "react-icons/pi";
-import { ThemedPlot } from "../../charts/themed-plot";
+import { LazyThemedPlot as ThemedPlot } from "../../charts/lazy-themed-plot";
 import type {
   ActivityStatistics,
   BinnedEdgeDurationStats,

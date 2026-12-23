@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import "@r4pm/components/styles.css";
 import {
   type Option,
+  DEFAULT_WORKLOAD_CONTROLS,
   RECORDED_TIME,
   type Workload,
   WorkloadCalendar,
@@ -156,7 +157,7 @@ const shopEvents = simulateShop();
 
 /** The time zone picker recounts the events, as a host would by calling the binding again. */
 function ShopWorkload() {
-  const [controls, setControls] = useState<WorkloadControls>({ timeZone: RECORDED_TIME });
+  const [controls, setControls] = useState<WorkloadControls>(DEFAULT_WORKLOAD_CONTROLS);
   const data = useMemo(
     () => workload(shopEvents, "type", controls.timeZone ?? RECORDED_TIME),
     [controls.timeZone],
@@ -178,8 +179,8 @@ const GROUP_BY: Option<string>[] = [
 
 function GroupedWorkload() {
   const [controls, setControls] = useState<WorkloadControls>({
+    ...DEFAULT_WORKLOAD_CONTROLS,
     groupBy: "employee",
-    timeZone: RECORDED_TIME,
   });
   const groupBy = controls.groupBy === "type" ? "type" : "employee";
   const data = useMemo(
@@ -229,7 +230,7 @@ function fineGroups(): WorkloadGroup[] {
 }
 
 function DateOnlyWorkload() {
-  const [controls, setControls] = useState<WorkloadControls>({ timeZone: RECORDED_TIME });
+  const [controls, setControls] = useState<WorkloadControls>(DEFAULT_WORKLOAD_CONTROLS);
   return (
     <WorkloadCalendar
       data={{

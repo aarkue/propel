@@ -7,7 +7,6 @@ import {
   type OcpnReplay,
   ProcessMapAnimation,
   type ProcessMapAnimationData,
-  type ViewerProps,
   Segmented,
 } from "@r4pm/components";
 import { Flex } from "@r4pm/components/ui";
@@ -77,9 +76,7 @@ export const vis = defineResolvedVis({
           ctx.backend.callBinding(DISCOVER_OCDFG, { ocel }),
           ctx.backend.callBinding(OBJECT_JOURNEYS, { ocel }),
         ]);
-        const data = ocdfg as OcDfg;
-        const types = Object.keys(data.object_type_to_dfg).sort();
-        return { model: "ocdfg", map: { source: { kind: "ocdfg", data, types }, journeys } };
+        return { model: "ocdfg", map: { source: ocdfg as OcDfg, journeys } };
       }
       const id = ocpnId(c);
       if (!id) throw new Error("No object-centric Petri net selected.");
@@ -120,7 +117,8 @@ export const vis = defineResolvedVis({
       </Flex>
     );
   },
-  component: ({ data, ...config }: ViewerProps<Data>) =>
+  // The panel's own controls (model choice) are not the animation's.
+  component: ({ data, controls: _model, onControlsChange: _set, ...config }) =>
     data.model === "ocdfg" ? (
       <ProcessMapAnimation {...config} data={data.map} />
     ) : (

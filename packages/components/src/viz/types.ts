@@ -163,6 +163,13 @@ export interface Ocpn {
   final_marking: Record<string, number>;
 }
 
+/** An {@link Ocpn} as a host may have it: markings optional (a discovered net often has none).
+ *  `normalizeOcpn` fills them in as empty. */
+export type OcpnInput = Omit<Ocpn, "initial_marking" | "final_marking"> & {
+  initial_marking?: Record<string, number> | null;
+  final_marking?: Record<string, number> | null;
+};
+
 // Refs: the model element behind each graph node and edge, in graph order
 
 export type DfgNodeRef = { kind: "start" } | { kind: "end" } | { kind: "activity"; name: string };

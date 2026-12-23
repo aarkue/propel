@@ -54,7 +54,7 @@ The core does not include rust4pm's visualization, and a graph viewer without it
 a plain row or column. The height is required because a viewer's root is `height: 100%`, which
 resolves to nothing inside an auto-height parent.
 
-Wrap a viewer in [`ViewerExportFrame`](?path=/docs/getting-started-image-export--docs) and it gains an
+Wrap a viewer in [`ViewerExportFrame`](?path=/docs/getting-started-graph-layout-export--docs) and it gains an
 SVG / PNG / JPEG download menu. The frame takes a `style` and can replace the `div` above:
 
 ```tsx
@@ -65,6 +65,26 @@ SVG / PNG / JPEG download menu. The frame takes a `style` and can replace the `d
 
 Nothing else in the package renders an export control. A viewer with no frame around it cannot be
 exported at all.
+
+### Embedding a viewer in another page
+
+The root `Theme` carries `min-height: 100vh`, which suits a full-page app. In someone else's page,
+it stretches the viewport, so override it there:
+
+```tsx
+<Theme style={{ minHeight: 0 }}>
+  <div style={{ height: 400 }}>
+    <PetriNetViewer data={net} />
+  </div>
+</Theme>
+```
+
+Nest another `Theme` only to run a subtree in the opposite color scheme.
+
+### Dark mode
+
+The color scheme comes from the Radix `Theme` (`appearance="light" | "dark" | "inherit"`). Graphs,
+charts and exported images follow it without further setup.
 
 ### Using an app that already runs Tailwind
 
@@ -118,11 +138,11 @@ Radix or it strips Radix's control styling.
 
 ## Explore
 
-- [Sizing & Layout](?path=/docs/getting-started-sizing-layout--docs): the height rule, theme setup, every component's sizing behaviour.
-- [Viewer Configuration](?path=/docs/getting-started-viewer-configuration--docs): the shared config every viewer accepts, and persisted display settings.
-- [Coloring](?path=/docs/getting-started-coloring--docs): keeping colors consistent across viewers, palettes, shade helpers.
-- [Graph Layout](?path=/docs/getting-started-graph-layout--docs): the `viz` transport graph viewers lay out and export with, in the browser or on a backend.
-- [Image Export](?path=/docs/getting-started-image-export--docs): `ViewerExportFrame`, SVG against screenshot, your own sources.
+- [Sizing](?path=/docs/getting-started-sizing--docs): the height rule and the sizing of every component.
+- [Viewer Configuration](?path=/docs/getting-started-viewer-configuration--docs): the shared configuration of all viewers.
+- [Controls](?path=/docs/getting-started-controls--docs): the settings of each view, start values, and saving them.
+- [Coloring](?path=/docs/getting-started-coloring--docs): consistent colors across viewers, palettes, shade helpers.
+- [Graph Layout & Export](?path=/docs/getting-started-graph-layout-export--docs): the `viz` transport for graph layout, and image export.
 - [Data Types](?path=/docs/getting-started-data-types--docs): every binding return type a viewer takes as `data`, generated from the Rust types.
 - [For LLM Agents](?path=/docs/getting-started-for-llm-agents--docs): the single-file reference to hand a coding agent, and a copy-paste starting prompt.
 - [Changelog](?path=/docs/getting-started-changelog--docs): breaking changes and new features per release.

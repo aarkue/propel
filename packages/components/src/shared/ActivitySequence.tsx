@@ -2,7 +2,7 @@ import { Badge } from "@r4pm/components/ui";
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { softBadgeStyle } from "../dfg/util/colors";
 import { darken, svgEl } from "../dfg/util/svg-export";
-import { useColorOf } from "../viewer/viewer-config";
+import { useColorOf, type KeyColorResolver } from "../viewer/viewer-config";
 
 // Chevron pill geometry shared by the CSS clip-path (ActivityChip) and the SVG export renderer.
 export const CHEV_PX = 6;
@@ -160,7 +160,8 @@ export function ActivitySequence({
   singleLine,
 }: {
   activities: string[];
-  colorOf?: (activity: string) => string;
+  /** Color of an activity. Defaults to the ambient `ViewerConfig` colorOf (scope "activity"). */
+  colorOf?: KeyColorResolver;
   widthClass?: string;
   /** Keep the sequence on one line, fading out where it runs past the edge. */
   singleLine?: boolean;

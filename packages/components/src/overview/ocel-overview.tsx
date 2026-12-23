@@ -8,11 +8,14 @@ import type { ObjectPopulation } from "./object-population";
 import type { OcelHealth } from "./ocel-health";
 import { findingsMetric, OpenLink } from "./open-link";
 
+/** The reports the board summarizes. Each is optional: the sections and metrics of a missing one
+ *  are left out. */
 export interface OcelOverview {
-  population: ObjectPopulation;
-  signatures: EventSignatures;
-  health: OcelHealth;
-  lifecycles: LifecycleMap;
+  population?: ObjectPopulation;
+  signatures?: EventSignatures;
+  health?: OcelHealth;
+  /** The median lifetime per object type, shown on the object type cards. */
+  lifecycles?: LifecycleMap;
 }
 
 /** Detail views the board links to, by the host's view id. */
@@ -59,186 +62,213 @@ export interface OcelOverviewBoardProps extends ViewerProps<OcelOverview> {
  * The first look at an OCEL: its size and time span, each object type with how many objects are
  * alive over time and how long they live, each event type with the objects it carries, and what the
  * health check found. Each section links to its detail view.
+ * Honors: colorOf, format.date, format.duration.
  */
 export function OcelOverviewBoard({ data, onOpen, ...config }: OcelOverviewBoardProps) {
   const cfg = useViewerConfig(config);
   const duration = cfg.format?.duration ?? formatDuration;
   const date = cfg.format?.date ?? ((ms: number) => new Date(ms).toLocaleDateString());
   const { population, signatures, health, lifecycles } = data;
-  const failed = health.findings.filter((f) => f.count > 0);
-  const quality = findingsMetric(health.findings);
-  const lifetime = new Map(lifecycles.object_types.map((t) => [t.object_type, t]));
-  const start = population.bin_starts_ms[0];
-  const end = population.bin_starts_ms.length
-    ? population.bin_starts_ms[population.bin_starts_ms.length - 1] + population.bin_width_ms
-    : start;
+  const failed = health?.findings.filter((f) => f.count > 0) ?? [];
+  const quality = health ? findingsMetric(health.findings) : null;
+  const lifetime = new Map((lifecycles?.object_types ?? []).map((t) => [t.object_type, t]));
+  const bins = population?.bin_starts_ms ?? [];
+  const start = bins[0];
+  const end = bins.length ? bins[bins.length - 1] + (population?.bin_width_ms ?? 0) : start;
   const typeColor = (t: string) => cfg.colorOf?.("objectType", t) ?? "var(--accent-9)";
-  const several = signatures.event_types.filter((e) => e.events_with_several > 0).length;
+  const several = signatures?.event_types.filter((e) => e.events_with_several > 0).length;
+  const numEvents = health?.num_events ?? signatures?.event_types.reduce((s, e) => s + e.events, 0);
+  const numObjects =
+    health?.num_objects ??
+    population?.object_types.reduce((s, t) => s + t.objects + t.objects_without_events, 0);
 
   return (
     <div style={{ height: "100%", overflow: "auto", padding: 20 }}>
       <Flex direction="column" gap="6" style={{ maxWidth: 1240 }}>
         <MetricRow>
-          <Metric
-            label="Events"
-            value={fmtInt(health.num_events)}
-            hint={`${signatures.event_types.length} event types`}
-          />
-          <Metric
-            label="Objects"
-            value={fmtInt(health.num_objects)}
-            hint={`${population.object_types.length} object types`}
-          />
-          {start != null && (
+          {numEvents != null && (
+            <Metric
+              label="Events"
+              value={fmtInt(numEvents)}
+              hint={signatures ? `${signatures.event_types.length} event types` : undefined}
+            />
+          )}
+          {numObjects != null && (
+            <Metric
+              label="Objects"
+              value={fmtInt(numObjects)}
+              hint={population ? `${population.object_types.length} object types` : undefined}
+            />
+          )}
+          {start != null && end != null && (
             <Metric label="Time span" value={duration(end - start)} hint={`${date(start)} to ${date(end)}`} />
           )}
-          <Metric
-            label="Data quality"
-            value={quality.value}
-            tone={quality.tone}
-            hint={`${health.findings.length} checks`}
-          />
-          <Metric
-            label="Several objects of one type"
-            value={fmtInt(several)}
-            hint="event types relating several objects of one type"
-          />
+          {health && quality && (
+            <Metric
+              label="Data quality"
+              value={quality.value}
+              tone={quality.tone}
+              hint={`${health.findings.length} checks`}
+            />
+          )}
+          {several != null && (
+            <Metric
+              label="Several objects of one type"
+              value={fmtInt(several)}
+              hint="event types relating several objects of one type"
+            />
+          )}
         </MetricRow>
 
-        <Section
-          title="Object types"
-          subtitle="Objects alive over time and their median lifetime"
-          actions={
-            <OpenLink onOpen={onOpen} target="objectPopulation">
-              Population
-            </OpenLink>
-          }
-        >
-          <div
-            style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 12 }}
+        {population && (
+          <Section
+            title="Object types"
+            subtitle="Objects alive over time and their median lifetime"
+            actions={
+              <OpenLink onOpen={onOpen} target="objectPopulation">
+                Population
+              </OpenLink>
+            }
           >
-            {population.object_types.map((t) => {
-              const lc = lifetime.get(t.object_type);
-              return (
-                <div
-                  key={t.object_type}
-                  style={{
-                    padding: 14,
-                    borderRadius: 12,
-                    border: "1px solid var(--gray-a4)",
-                    background: "var(--color-panel-solid)",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
-                  <Flex align="center" gap="2">
-                    <span
-                      style={{ width: 10, height: 10, borderRadius: 3, background: typeColor(t.object_type) }}
-                    />
-                    <Text size="2" weight="medium" truncate>
-                      {t.object_type}
-                    </Text>
-                    <Text size="2" weight="bold" ml="auto" style={{ fontVariantNumeric: "tabular-nums" }}>
-                      {fmtInt(t.objects + t.objects_without_events)}
-                    </Text>
-                  </Flex>
-                  <Sparkline values={t.alive} color={typeColor(t.object_type)} />
-                  <Flex justify="between">
-                    <Text size="1" color="gray">
-                      up to {fmtInt(Math.round(Math.max(0, ...t.alive)))} alive on average
-                    </Text>
-                    {lc && (
-                      <Text size="1" color="gray">
-                        median lifetime {duration(lc.median_lifetime_ms)}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
+                gap: 12,
+              }}
+            >
+              {population.object_types.map((t) => {
+                const lc = lifetime.get(t.object_type);
+                return (
+                  <div
+                    key={t.object_type}
+                    style={{
+                      padding: 14,
+                      borderRadius: 12,
+                      border: "1px solid var(--gray-a4)",
+                      background: "var(--color-panel-solid)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                    }}
+                  >
+                    <Flex align="center" gap="2">
+                      <span
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 3,
+                          background: typeColor(t.object_type),
+                        }}
+                      />
+                      <Text size="2" weight="medium" truncate>
+                        {t.object_type}
                       </Text>
-                    )}
-                  </Flex>
-                </div>
-              );
-            })}
-          </div>
-        </Section>
+                      <Text size="2" weight="bold" ml="auto" style={{ fontVariantNumeric: "tabular-nums" }}>
+                        {fmtInt(t.objects + t.objects_without_events)}
+                      </Text>
+                    </Flex>
+                    <Sparkline values={t.alive} color={typeColor(t.object_type)} />
+                    <Flex justify="between">
+                      <Text size="1" color="gray">
+                        up to {fmtInt(Math.round(Math.max(0, ...t.alive)))} alive on average
+                      </Text>
+                      {lc && (
+                        <Text size="1" color="gray">
+                          median lifetime {duration(lc.median_lifetime_ms)}
+                        </Text>
+                      )}
+                    </Flex>
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+        )}
 
-        <Section
-          title="Event types"
-          subtitle="Events per combination of related object types, most frequent first"
-          actions={
-            <OpenLink onOpen={onOpen} target="eventSignatures">
-              Signatures
-            </OpenLink>
-          }
-        >
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "minmax(140px, 220px) 90px minmax(0, 1fr)",
-              gap: "8px 16px",
-              alignItems: "center",
-            }}
+        {signatures && (
+          <Section
+            title="Event types"
+            subtitle="Events per combination of related object types, most frequent first"
+            actions={
+              <OpenLink onOpen={onOpen} target="eventSignatures">
+                Signatures
+              </OpenLink>
+            }
           >
-            {signatures.event_types.map((et) => {
-              const top = et.signatures[0];
-              return (
-                <div key={et.event_type} style={{ display: "contents" }}>
-                  <Text size="2" truncate>
-                    {et.event_type}
-                  </Text>
-                  <Text size="2" color="gray" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    {fmtInt(et.events)}
-                  </Text>
-                  <Flex gap="2" wrap="wrap" align="center">
-                    {top?.objects.map((o) => (
-                      <TypeChip key={o.object_type} color={typeColor(o.object_type)}>
-                        <span style={{ fontWeight: o.max > 1 ? 700 : 400 }}>
-                          {o.min === o.max ? o.min : `${o.min}-${o.max}`} {o.object_type}
-                        </span>
-                      </TypeChip>
-                    ))}
-                    {top && top.events < et.events && (
-                      <Text size="1" color="gray">
-                        {fmtPct(top.events / et.events, 0)} of events
-                      </Text>
-                    )}
-                  </Flex>
-                </div>
-              );
-            })}
-          </div>
-        </Section>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(140px, 220px) 90px minmax(0, 1fr)",
+                gap: "8px 16px",
+                alignItems: "center",
+              }}
+            >
+              {signatures.event_types.map((et) => {
+                const top = et.signatures[0];
+                return (
+                  <div key={et.event_type} style={{ display: "contents" }}>
+                    <Text size="2" truncate>
+                      {et.event_type}
+                    </Text>
+                    <Text size="2" color="gray" style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {fmtInt(et.events)}
+                    </Text>
+                    <Flex gap="2" wrap="wrap" align="center">
+                      {top?.objects.map((o) => (
+                        <TypeChip key={o.object_type} color={typeColor(o.object_type)}>
+                          <span style={{ fontWeight: o.max > 1 ? 700 : 400 }}>
+                            {o.min === o.max ? o.min : `${o.min}-${o.max}`} {o.object_type}
+                          </span>
+                        </TypeChip>
+                      ))}
+                      {top && top.events < et.events && (
+                        <Text size="1" color="gray">
+                          {fmtPct(top.events / et.events, 0)} of events
+                        </Text>
+                      )}
+                    </Flex>
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+        )}
 
-        <Section
-          title="Data quality"
-          subtitle={failed.length ? "Data-quality findings" : "Every check passed"}
-          actions={
-            <OpenLink onOpen={onOpen} target="ocelHealth">
-              All checks
-            </OpenLink>
-          }
-        >
-          <Flex direction="column" gap="2">
-            {failed.length === 0 ? (
-              <Flex align="center" gap="2">
-                <Text color="green" style={{ display: "flex" }}>
-                  <PiCheckCircle />
-                </Text>
-                <Text size="2">Nothing found in {health.findings.length} checks.</Text>
-              </Flex>
-            ) : (
-              failed.map((f) => (
-                <Flex key={f.check} align="center" gap="3">
-                  <Badge color={SEVERITY_COLOR[f.severity]} variant="soft">
-                    {SEVERITY_ICON[f.severity]}
-                  </Badge>
-                  <Text size="2">{f.title}</Text>
-                  <Text size="2" weight="bold" ml="auto" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    {fmtInt(f.count)}
+        {health && (
+          <Section
+            title="Data quality"
+            subtitle={failed.length ? "Data-quality findings" : "Every check passed"}
+            actions={
+              <OpenLink onOpen={onOpen} target="ocelHealth">
+                All checks
+              </OpenLink>
+            }
+          >
+            <Flex direction="column" gap="2">
+              {failed.length === 0 ? (
+                <Flex align="center" gap="2">
+                  <Text color="green" style={{ display: "flex" }}>
+                    <PiCheckCircle />
                   </Text>
+                  <Text size="2">Nothing found in {health.findings.length} checks.</Text>
                 </Flex>
-              ))
-            )}
-          </Flex>
-        </Section>
+              ) : (
+                failed.map((f) => (
+                  <Flex key={f.check} align="center" gap="3">
+                    <Badge color={SEVERITY_COLOR[f.severity]} variant="soft">
+                      {SEVERITY_ICON[f.severity]}
+                    </Badge>
+                    <Text size="2">{f.title}</Text>
+                    <Text size="2" weight="bold" ml="auto" style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {fmtInt(f.count)}
+                    </Text>
+                  </Flex>
+                ))
+              )}
+            </Flex>
+          </Section>
+        )}
 
         <Flex gap="3" wrap="wrap">
           <OpenLink onOpen={onOpen} target="lifecycleMap">

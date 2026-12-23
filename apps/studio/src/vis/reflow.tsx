@@ -14,7 +14,16 @@ import { PiArrowsSplit } from "react-icons/pi";
 import { backend } from "../backends";
 import { uniqueDatasetLabel, useDatasets } from "../stores";
 import { saveArtifact } from "./components/save-artifact";
-import { defineResolvedVis } from "./define-vis";
+import { defineResolvedVis, forwardEngineControls } from "./define-vis";
+
+const ENGINE = ["theta", "search", "expand", "flow"] as const;
+type Controls = Pick<ReflowControls, (typeof ENGINE)[number]>;
+const engineOf = (c: Controls): Controls => ({
+  theta: c.theta,
+  search: c.search,
+  expand: c.expand,
+  flow: c.flow,
+});
 
 const DISCOVER = "process_mining::reflow" as const;
 const CELLS = "process_mining::reflow_cells" as const;
@@ -28,8 +37,8 @@ interface Data {
   ocel: SlimLinkedOCELHandle;
   options: Options;
   flow: [string, string][] | null;
-  /** The flowing cells of the search result, as `activity\nobjectType` keys. */
-  searchFlow: string[];
+  /** The flowing cells of the search result, as (activity, object type) pairs. */
+  searchFlow: [string, string][];
 }
 
 /** Which options the one kept result of each log was computed with. */
@@ -119,7 +128,7 @@ export const vis = defineResolvedVis({
   supports: ["SlimLinkedOCEL"],
   keywords: ["reflow", "flow", "reduce", "simplify", "schema", "master data", "participations", "arcs"],
   order: 18,
-  controls: { initial: DEFAULT_REFLOW_CONTROLS as ReflowControls },
+  controls: { initial: engineOf(DEFAULT_REFLOW_CONTROLS) },
   source: {
     needs: "SlimLinkedOCEL",
     resolve: async (ctx, c): Promise<Data> => {
@@ -131,7 +140,7 @@ export const vis = defineResolvedVis({
       const searched = (await ctx.backend.callBinding(CELLS, { result: base })) as ReflowSummary;
       const searchFlow = searched.cells
         .filter((cell) => cell.state === "flow")
-        .map((cell) => `${cell.activity}\n${cell.objectType}`);
+        .map((cell): [string, string] => [cell.activity, cell.objectType]);
       const flow = c.flow ?? null;
       if (!flow) return { summary: searched, ocel, options, flow, searchFlow };
       const result = await editedResult(ocel, base, flow);
@@ -145,11 +154,15 @@ export const vis = defineResolvedVis({
     controls,
     onControlsChange,
     ...config
-  }: ViewerProps<Data> & { controls: ReflowControls; onControlsChange?: (c: ReflowControls) => void }) => (
+  }: ViewerProps<Data> & { controls: Controls; onControlsChange?: (c: Controls) => void }) => (
     <ReflowView
       data={data.summary}
-      controls={controls}
-      onControlsChange={onControlsChange}
+      controls={engineOf(controls)}
+      onControlsChange={forwardEngineControls<ReflowControls, keyof Controls>(
+        controls,
+        ENGINE,
+        onControlsChange,
+      )}
       searchFlow={data.searchFlow}
       toolbarEnd={<MakeFlowLog data={data} />}
       {...config}

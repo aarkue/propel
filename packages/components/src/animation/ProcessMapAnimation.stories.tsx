@@ -159,12 +159,12 @@ function dfgOf(journeys: Journey[]): Dfg {
 
 const fines = fineCases(48, 7);
 const fineMap: ProcessMapAnimationData = {
-  source: { kind: "dfg", data: dfgOf(fines) },
+  source: dfgOf(fines),
   journeys: journeysOf(fines),
 };
 const manyFines = fineCases(1200, 11);
 const sampledMap: ProcessMapAnimationData = {
-  source: { kind: "dfg", data: dfgOf(manyFines) },
+  source: dfgOf(manyFines),
   journeys: journeysOf(manyFines, 60),
 };
 
@@ -247,11 +247,11 @@ function ocdfgOf(journeys: Journey[]): OcDfg {
 const objects = objectJourneys(orderEvents(16, 3));
 const ocdfg = ocdfgOf(objects);
 const objectMap: ProcessMapAnimationData = {
-  source: { kind: "ocdfg", data: ocdfg, types: Object.keys(ocdfg.object_type_to_dfg) },
+  source: ocdfg,
   journeys: journeysOf(objects),
 };
 const nothingTimed: ProcessMapAnimationData = {
-  source: { kind: "dfg", data: dfgOf(fines) },
+  source: dfgOf(fines),
   journeys: { journeys: [], total: 0, min_ms: 0, max_ms: 0 },
 };
 

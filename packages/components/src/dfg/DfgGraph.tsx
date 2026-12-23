@@ -11,29 +11,31 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { createPortal } from "react-dom";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useIsDarkMode } from "../viewer/dark-mode";
 import { useRegisterExport, type VectorExportSource } from "../viewer/export";
-import { useViewSetting } from "../viewer/view-state";
 import {
   colorForKey,
   asFlowProps,
+  type EdgeRouting,
   type FlowProps,
+  type LayoutDirection,
   type ViewerAction,
   type ViewerTarget,
 } from "../viewer/viewer-config";
 import type { Point, VizTransport } from "../viz";
 import { DFG_EDGE_TYPES, type DfgEdgeType } from "./DfgEdge";
 import DfgSettings from "./DfgSettings";
-import { Floating } from "../kit/floating";
+import { useElementMenu } from "../viewer/element-menu";
 import { BADGE_ROW_HEIGHT, BadgeRow, type TypeBadge } from "../shared/type-badges";
 import { DEFAULT_ARC_COLOR, flattenColor, mix } from "./util/colors";
 import type { DfgArc, DfgMetric } from "./util/dfg-model";
+import { type ArcFilter, connectedArcs, topArcs } from "./arc-filter";
+import type { DfgFixedControls } from "./controls";
 import {
   type ArcLook,
   arcLooks,
-  type DfgRouting,
+  availableMetrics,
   type DfgSource,
   dfgBuildOptions,
   dfgOverrides,
@@ -45,12 +47,15 @@ import {
   rerouteDfg,
   type ShownDfg,
   selectArcs,
+  sliderSteps,
   shownModel,
   shownRoute,
   sourceCounter,
+  sourceHasTerminals,
 } from "./viz-layout";
 
-type ActivityNodeData = { activity: string; count: number };
+/** `count` is null for a DFG without counts. */
+type ActivityNodeData = { activity: string; count: number | null };
 
 /** An object type drawn on an activity, e.g., one of a Reflow mapping's. */
 export type ActivityBadge = TypeBadge;
@@ -123,7 +128,9 @@ function ActivityNode({ data, width, height }: NodeProps<DfgActivityNode>) {
       >
         {data.activity}
       </div>
-      <span className="text-[10px] opacity-80 tabular-nums">{data.count.toLocaleString("en")}</span>
+      {data.count !== null && (
+        <span className="text-[10px] opacity-80 tabular-nums">{data.count.toLocaleString("en")}</span>
+      )}
       {row && ctx.typeColor && <BadgeRow badges={row} color={ctx.typeColor} width={width} border={2} />}
       {hiddenHandles}
     </div>
@@ -165,15 +172,35 @@ function TerminalNode({ data, width, height }: NodeProps<DfgTerminalNode>) {
 
 const DFG_NODE_TYPES = { activity: ActivityNode, terminal: TerminalNode };
 
+/** Which arcs a DFG view draws: "connected" (default) the edge slider's N most frequent per group
+ *  plus the arcs that keep every shown activity on a path from start to end (see
+ *  {@link connectedArcs}), "top" only the N most frequent, "all" every arc (no slider), or an
+ *  {@link ArcFilter}. */
+export type DfgArcFilter = "top" | "connected" | "all" | ArcFilter;
+
 export interface DfgGraphProps {
   source: DfgSource;
   /** Every arc of the source (of the shown object types), ranked by the edge slider. */
   arcs: DfgArc[];
   /** How often each activity occurred: shown under its name and the base of `pct_source`. */
   activityCounts: Record<string, number>;
+  /** The chosen metric. One without a value for any arc falls back to the first available. */
   metric: DfgMetric;
-  setMetric: (m: DfgMetric) => void;
-  hasPerformanceData: boolean;
+  onMetricChange: (m: DfgMetric) => void;
+  direction: LayoutDirection;
+  onDirectionChange: (d: LayoutDirection) => void;
+  /** Arcs per group; null picks a size that keeps the initial view readable. */
+  edgeSlider: number | null;
+  onEdgeSliderChange: (n: number) => void;
+  /** Settings-card widgets shown disabled, for fields the host fixes. */
+  fixed?: DfgFixedControls;
+  /** Which arcs the slider keeps (see `DFGViewerProps.arcFilter`). Default "top". */
+  arcFilter?: DfgArcFilter;
+  /** Show the settings card (direction, slider, metric). `topRightExtra` stays. Default true. */
+  settings?: boolean;
+  /** False if the source has no counts (see `normalizeDfg`): no count labels, one arc width, no
+   *  edge slider, every arc and activity shown. Default true. */
+  counted?: boolean;
   /** Recolor arcs with a duration heatmap (blue->red) under a performance metric. */
   heatmap?: boolean;
   /** Resolves the base color (`#rrggbb`) for an activity node. */
@@ -196,11 +223,13 @@ export interface DfgGraphProps {
   /** Escape hatch: report a right-click and let the host build a fully custom menu. */
   onElementContextMenu?: (t: ViewerTarget, e: { clientX: number; clientY: number }) => void;
   viz?: VizTransport;
-  routing?: DfgRouting;
+  routing?: EdgeRouting;
   /** Label, width and color of each arc, replacing the metric (whose picker is then hidden). */
   arcLook?: (arc: DfgArc) => ArcLook;
   /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */
   flowProps?: FlowProps;
+  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */
+  exportKey?: string;
 }
 
 /** A laid-out model and what it was laid out from. `routes` are the edges' current routes. `fresh`
@@ -214,7 +243,7 @@ interface Shown {
   fresh: number;
 }
 
-function flowNodes(laid: LaidDfg, activityCounts: Record<string, number>): DfgFlowNode[] {
+function flowNodes(laid: LaidDfg, activityCounts: Record<string, number> | null): DfgFlowNode[] {
   return laid.nodes.map((n, i): DfgFlowNode => {
     const { center, size } = laid.layout.nodes[i];
     const common = {
@@ -224,7 +253,8 @@ function flowNodes(laid: LaidDfg, activityCounts: Record<string, number>): DfgFl
       height: size.height,
     };
     if (n.kind === "activity") {
-      return { ...common, type: "activity", data: { activity: n.name, count: activityCounts[n.name] ?? 0 } };
+      const count = activityCounts ? (activityCounts[n.name] ?? 0) : null;
+      return { ...common, type: "activity", data: { activity: n.name, count } };
     }
     return {
       ...common,
@@ -252,9 +282,16 @@ function DfgGraphInner({
   source,
   arcs,
   activityCounts,
-  metric,
-  setMetric,
-  hasPerformanceData,
+  metric: chosenMetric,
+  onMetricChange,
+  direction,
+  onDirectionChange,
+  edgeSlider,
+  onEdgeSliderChange,
+  fixed,
+  arcFilter = "connected",
+  settings = true,
+  counted = true,
   heatmap,
   activityColor,
   activityForeground,
@@ -270,27 +307,54 @@ function DfgGraphInner({
   routing,
   arcLook,
   flowProps,
+  exportKey,
 }: DfgGraphProps) {
   const { fitView, getNodes } = useReactFlow<DfgFlowNode, DfgEdgeType>();
-  const [direction, setDirection] = useViewSetting<"TB" | "LR">("direction", "TB");
-  const [userEdgeSlider, setUserEdgeSlider] = useViewSetting<number | null>("edgeSlider", null);
 
+  const metrics = useMemo(() => availableMetrics(arcs, counted), [arcs, counted]);
+  const metric = metrics.includes(chosenMetric) ? chosenMetric : (metrics[0] ?? "count");
+  const sliding = counted && arcFilter !== "all";
+  const filter =
+    arcFilter === "connected" ? connectedArcs : typeof arcFilter === "function" ? arcFilter : topArcs;
+  const steps = useMemo(
+    () => (sliding ? sliderSteps(arcs, activityCounts, filter) : []),
+    [sliding, arcs, activityCounts, filter],
+  );
   const selection = useMemo(
-    () => selectArcs(arcs, userEdgeSlider, activityCounts),
-    [arcs, userEdgeSlider, activityCounts],
+    () => selectArcs(arcs, sliding ? edgeSlider : Number.MAX_SAFE_INTEGER, activityCounts, filter, steps),
+    [arcs, sliding, edgeSlider, activityCounts, filter, steps],
   );
   const sourceCount = useMemo(() => sourceCounter(arcs, activityCounts), [arcs, activityCounts]);
   const looks = useMemo(
     () =>
       arcLook
         ? new Map(selection.kept.map((a) => [a.key, arcLook(a)]))
-        : arcLooks(selection.kept, metric, sourceCount, { formatDuration, heatmap }),
-    [selection.kept, metric, sourceCount, formatDuration, heatmap, arcLook],
+        : arcLooks(selection.kept, metric, sourceCount, { formatDuration, heatmap, counted }),
+    [selection.kept, metric, sourceCount, formatDuration, heatmap, arcLook, counted],
   );
-  const model = useMemo(() => shownModel(source, selection.kept), [source, selection.kept]);
+  const allShown = selection.kept.length >= arcs.length;
+  const model = useMemo(
+    () => shownModel(source, selection.kept, allShown),
+    [source, selection.kept, allShown],
+  );
+  const terminals = useMemo(() => sourceHasTerminals(source), [source]);
   const options = useMemo(
-    () => dfgBuildOptions(model, selection.kept, looks, activityCounts, { direction, routing, badges }),
-    [model, selection.kept, looks, activityCounts, direction, routing, badges],
+    () =>
+      dfgBuildOptions(model, selection.kept, looks, activityCounts, {
+        direction,
+        routing,
+        badges,
+        counts: counted,
+        terminals,
+      }),
+    [model, selection.kept, looks, activityCounts, direction, routing, badges, counted, terminals],
+  );
+  const empty = useMemo(
+    () =>
+      (model.kind === "dfg" ? [model.data] : Object.values(model.data.object_type_to_dfg)).every(
+        (d) => Object.keys(d.activities).length === 0,
+      ),
+    [model],
   );
   const requestKey = useMemo(() => JSON.stringify([model, options]), [model, options]);
 
@@ -301,7 +365,7 @@ function DfgGraphInner({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: requestKey captures model and options; relayout only when they change.
   useEffect(() => {
-    if (selection.kept.length === 0) {
+    if (empty) {
       setShown(null);
       return;
     }
@@ -331,7 +395,7 @@ function DfgGraphInner({
       setNodes([]);
       return;
     }
-    setNodes(flowNodes(shown.laid, activityCounts));
+    setNodes(flowNodes(shown.laid, counted ? activityCounts : null));
     requestAnimationFrame(() => fitView());
   }, [shown?.fresh]);
 
@@ -370,11 +434,8 @@ function DfgGraphInner({
       .catch((e: unknown) => console.error("[DfgGraph] reroute failed:", e));
   }, [viz, getNodes]);
 
-  const [menu, setMenu] = useState<{ x: number; y: number; act: string } | null>(null);
-  const activityActions = useMemo(
-    () => (actions ?? []).filter((a) => !a.scope || a.scope === "activity"),
-    [actions],
-  );
+  const { contextMenu, menu } = useElementMenu({ actions, onElementContextMenu });
+  const activityMenu = useMemo(() => contextMenu("activity"), [contextMenu]);
 
   const nodeContext = useMemo<DfgNodeContextValue>(
     () => ({
@@ -383,15 +444,9 @@ function DfgGraphInner({
       typeColor,
       badges,
       onActivityClick: onSelect ? (act: string) => onSelect({ scope: "activity", key: act }) : undefined,
-      onActivityContextMenu:
-        activityActions.length || onElementContextMenu
-          ? (act, e) => {
-              onElementContextMenu?.({ scope: "activity", key: act }, e);
-              if (activityActions.length) setMenu({ x: e.clientX, y: e.clientY, act });
-            }
-          : undefined,
+      onActivityContextMenu: activityMenu && ((act, e) => activityMenu({ scope: "activity", key: act }, e)),
     }),
-    [activityColor, activityForeground, typeColor, badges, onSelect, activityActions, onElementContextMenu],
+    [activityColor, activityForeground, typeColor, badges, onSelect, activityMenu],
   );
 
   // rust4pm's drawing over the shown positions and polylines, with the screen's colors as overrides.
@@ -424,7 +479,7 @@ function DfgGraphInner({
     () => ({ label: "Directly-follows graph", toSvg: () => toSvgRef.current() }),
     [],
   );
-  useRegisterExport("dfg", exportSource);
+  useRegisterExport(exportKey ?? "dfg", exportSource);
   const colorMode = useIsDarkMode() ? "dark" : "light";
 
   return (
@@ -452,85 +507,41 @@ function DfgGraphInner({
             {...asFlowProps<DfgFlowNode, DfgEdgeType>(flowProps)}
           >
             {topLeftExtra && <Panel position="top-left">{topLeftExtra}</Panel>}
-            <Panel position="top-right">
-              <Card
-                className=" mt-4 p-1! bg-(--color-panel-translucent) backdrop-blur-sm"
-                style={{ width: topRightExtra ? 180 : 104 }}
-              >
-                {topRightExtra}
-                <DfgSettings
-                  metric={metric}
-                  onMetricChange={setMetric}
-                  edgeSlider={selection.slider}
-                  setEdgeSlider={(v) =>
-                    setUserEdgeSlider((prev) => {
-                      const current = prev ?? selection.slider;
-                      return typeof v === "function" ? v(current) : v;
-                    })
-                  }
-                  coverage={selection.coverage}
-                  hasPerformanceData={hasPerformanceData}
-                  direction={direction}
-                  onDirectionChange={setDirection}
-                  hideMetrics={arcLook != null}
-                />
-              </Card>
-            </Panel>
+            {(settings || topRightExtra) && (
+              <Panel position="top-right">
+                <Card
+                  className=" mt-4 p-1! bg-(--color-panel-translucent) backdrop-blur-sm"
+                  style={{ width: topRightExtra ? 180 : 104 }}
+                >
+                  {topRightExtra}
+                  {settings && (
+                    <DfgSettings
+                      metric={metric}
+                      onMetricChange={onMetricChange}
+                      edgeSlider={selection.slider}
+                      onEdgeSliderChange={onEdgeSliderChange}
+                      coverage={selection.coverage}
+                      metrics={metrics}
+                      showArcFilter={sliding}
+                      arcFilterHint={
+                        arcFilter === "connected"
+                          ? "Most frequent arcs, plus the arcs that keep every activity connected to start and end"
+                          : typeof arcFilter === "function"
+                            ? "Arcs shown"
+                            : undefined
+                      }
+                      direction={direction}
+                      onDirectionChange={onDirectionChange}
+                      hideMetrics={arcLook != null}
+                      fixed={fixed}
+                    />
+                  )}
+                </Card>
+              </Panel>
+            )}
           </ReactFlow>
         </div>
-        {menu && (
-          <>
-            {createPortal(
-              <div
-                style={{ position: "fixed", inset: 0, zIndex: 999 }}
-                onClick={() => setMenu(null)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setMenu(null);
-                }}
-              />,
-              document.body,
-            )}
-            <Floating
-              x={menu.x}
-              y={menu.y}
-              style={{
-                minWidth: 160,
-                padding: 4,
-                borderRadius: 8,
-                border: "1px solid var(--gray-a5)",
-                background: "var(--color-panel-solid)",
-                boxShadow: "0 6px 24px rgba(0,0,0,0.15)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 2,
-              }}
-            >
-              {activityActions.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  onClick={() => {
-                    a.run({ scope: "activity", key: menu.act });
-                    setMenu(null);
-                  }}
-                  style={{
-                    textAlign: "left",
-                    padding: "5px 8px",
-                    borderRadius: 4,
-                    border: "none",
-                    background: "transparent",
-                    color: "var(--gray-12)",
-                    cursor: "pointer",
-                    fontSize: 13,
-                  }}
-                >
-                  {a.label}
-                </button>
-              ))}
-            </Floating>
-          </>
-        )}
+        {menu}
       </div>
     </DfgNodeContext.Provider>
   );

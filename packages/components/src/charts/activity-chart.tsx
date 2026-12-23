@@ -1,12 +1,13 @@
-import { useViewSetting } from "../viewer/view-state";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import type { ControlsProps } from "../viewer/loadable";
 import { fmtInt, fmtPct, Metric, MetricRow, type Option, OptionMenu, Toolbar, ToolbarDivider } from "../kit";
 import { useViewerConfig } from "../viewer/viewer-config";
 import { ThemedPlot } from "./themed-plot";
 import { RankedBarList } from "../shared/RankedBarList";
 
-type ChartType = "vbar" | "hbar" | "pie" | "list";
+export type ActivityChartType = "vbar" | "hbar" | "pie" | "list";
 
-const CHARTS: Option<ChartType>[] = [
+const CHARTS: Option<ActivityChartType>[] = [
   { value: "list", label: "Ranked list", description: "Activities with bars, most frequent first" },
   { value: "hbar", label: "Bars", description: "Horizontal bars, long names stay readable" },
   { value: "vbar", label: "Columns", description: "Vertical bars" },
@@ -17,18 +18,40 @@ const GROUPING: Option<"group" | "all">[] = [
   { value: "all", label: "All activities", description: "Every activity on its own" },
 ];
 
-export interface ActivityChartProps {
-  /** Raw per-activity event counts (activity name -> count). */
-  counts: Record<string, number>;
-  /** Total number of events in the log; drives the "Group Other" (<1%) fold and the % labels. */
-  numEvents: number;
+export interface ActivityChartControls {
+  /** How the counts are drawn. Default "list". */
+  chartType: ActivityChartType;
+  /** Fold activities under 1% of events into "Other". Default true. */
+  groupOther: boolean;
 }
 
-/** Activity frequency chart (list / bar / pie); backend-free, pass `counts` and `numEvents`. */
-export function ActivityChart({ counts: raw, numEvents }: ActivityChartProps) {
-  const [chartType, setChartType] = useViewSetting<ChartType>("chartType", "list");
-  const [groupOther, setGroupOther] = useViewSetting("groupOther", true);
+export const DEFAULT_ACTIVITY_CHART_CONTROLS: ActivityChartControls = { chartType: "list", groupOther: true };
+
+/** View-state keys: `chartType`, `groupOther` (one ViewStateProvider serves one view). */
+export interface ActivityChartProps extends ControlsProps<ActivityChartControls> {
+  /** Raw per-activity event counts (activity name -> count). */
+  counts: Record<string, number>;
+  /** Total number of events in the log; drives the "Group Other" (<1%) fold and the % labels.
+   *  Default: the sum of `counts`. */
+  numEvents?: number;
+}
+
+/** Activity frequency chart (list / bar / pie); backend-free, pass `counts`. */
+export function ActivityChart({
+  counts: raw,
+  numEvents: numEventsProp,
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
+}: ActivityChartProps) {
+  const numEvents = numEventsProp ?? Object.values(raw).reduce((s, n) => s + n, 0);
+  const [{ chartType, groupOther }, set] = useControls(DEFAULT_ACTIVITY_CHART_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
   const { colorOf } = useViewerConfig({});
+  const fixed = (k: keyof ActivityChartControls) => isFixedControl(controlled, onControlsChange, k);
 
   const counts: Record<string, number> = { ...raw };
   const activities = Object.keys(raw).sort((a, b) => raw[b] - raw[a]);
@@ -54,13 +77,20 @@ export function ActivityChart({ counts: raw, numEvents }: ActivityChartProps) {
     >
       <div data-export-ignore>
         <Toolbar>
-          <OptionMenu label="Chart" value={chartType} options={CHARTS} onChange={setChartType} />
+          <OptionMenu
+            label="Chart"
+            value={chartType}
+            options={CHARTS}
+            onChange={(v) => set({ chartType: v })}
+            readOnly={fixed("chartType")}
+          />
           <ToolbarDivider />
           <OptionMenu
             label="Rare activities"
             value={groupOther ? "group" : "all"}
             options={GROUPING}
-            onChange={(v) => setGroupOther(v === "group")}
+            onChange={(v) => set({ groupOther: v === "group" })}
+            readOnly={fixed("groupOther")}
           />
         </Toolbar>
       </div>

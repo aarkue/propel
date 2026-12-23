@@ -5,6 +5,8 @@ import { involvementCard, type TypeBadge } from "../shared/type-badges";
 
 export type ReflowCellState = "flow" | "implied" | "involved";
 
+/** One (activity, object type) participation of a Reflow summary. Fields are camelCase as the
+ *  library serializes them, unlike the snake_case of most other data types in this package. */
 export interface ReflowCell {
   activity: string;
   objectType: string;

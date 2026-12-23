@@ -12,9 +12,9 @@ describe("editingContent", () => {
 
 describe("relayoutKey", () => {
   it("changes with the direction, the notation and EF/EP merging", () => {
-    const base = relayoutKey({ textLabels: false, combineEfEp: true, direction: "RIGHT" });
-    expect(relayoutKey({ textLabels: false, combineEfEp: true, direction: "DOWN" })).not.toBe(base);
-    expect(relayoutKey({ textLabels: true, combineEfEp: true, direction: "RIGHT" })).not.toBe(base);
-    expect(relayoutKey({ textLabels: false, combineEfEp: false, direction: "RIGHT" })).not.toBe(base);
+    const base = relayoutKey({ textLabels: false, combineEfEp: true, direction: "LR" });
+    expect(relayoutKey({ textLabels: false, combineEfEp: true, direction: "TB" })).not.toBe(base);
+    expect(relayoutKey({ textLabels: true, combineEfEp: true, direction: "LR" })).not.toBe(base);
+    expect(relayoutKey({ textLabels: false, combineEfEp: false, direction: "LR" })).not.toBe(base);
   });
 });

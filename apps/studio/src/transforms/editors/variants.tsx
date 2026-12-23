@@ -76,9 +76,8 @@ export function FilterVariantsEditor({
     return { labelsOf, indexByKey };
   }, [data]);
 
-  // Seed LogVariants' selection from the persisted transform (mount-time only;
-  // LogVariants owns selection after that, and we remount it via `key`).
-  const initialSelected = useMemo(
+  // LogVariants' selection is controlled by the persisted transform.
+  const selected = useMemo(
     () => transform.variants.map((v) => indexByKey.get(variantKey(v))).filter((i): i is number => i != null),
     [indexByKey, transform.variants],
   );
@@ -153,11 +152,10 @@ export function FilterVariantsEditor({
             variants={data}
             numTraces={totalTraces ?? 0}
             numEvents={totalEvents ?? 0}
-            initialSelectedVariantIndices={initialSelected}
-            onSelectionChange={({ variantIndices }) => {
-              const next = variantIndices.map(labelsOf);
-              // Skip no-op writes (e.g. the mount-time emission re-deriving the
-              // seeded selection) so merely opening the step doesn't dirty it.
+            controls={{ selected }}
+            onControlsChange={(c) => {
+              const next = c.selected.map(labelsOf);
+              // Skip no-op writes so a change of another control doesn't dirty the step.
               const a = new Set(next.map(variantKey));
               const b = new Set(transform.variants.map(variantKey));
               if (a.size === b.size && [...a].every((k) => b.has(k))) return;

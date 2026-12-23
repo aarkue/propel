@@ -1,6 +1,12 @@
 import type { IDockviewPanelProps } from "dockview";
 import { useState } from "react";
-import { normalizePetriNet, ObjectCentricPetriNetWorkbench, type Ocpn } from "@r4pm/components";
+import {
+  DEFAULT_OCPN_WORKBENCH_CONTROLS,
+  normalizePetriNet,
+  ObjectCentricPetriNetWorkbench,
+  type ObjectCentricPetriNetWorkbenchControls,
+  type Ocpn,
+} from "@r4pm/components";
 import { readPanelParam, usePanelDraft } from "../../panels/panel-state";
 import { OcpnSaveButton } from "./OcpnActions";
 import { saveOcTraceAsOcel } from "./save-oc-trace";
@@ -42,10 +48,15 @@ export function OcpnEditorPanel(props: IDockviewPanelProps) {
     readDraft(readPanelParam<Ocpn | LegacyDraft>(props.params, "net", EMPTY_OCPN)),
   );
   const [, persist] = usePanelDraft<Ocpn>(props, "net", EMPTY_OCPN);
+  const [controls, setControls] = useState<ObjectCentricPetriNetWorkbenchControls>({
+    ...DEFAULT_OCPN_WORKBENCH_CONTROLS,
+    mode: "edit",
+  });
   return (
     <ObjectCentricPetriNetWorkbench
       data={seed}
-      initialMode="edit"
+      controls={controls}
+      onControlsChange={setControls}
       onNetChange={persist}
       onSaveTraceAsLog={saveOcTraceAsOcel}
       toolbar={(net) => <OcpnSaveButton net={net} name="Drawn OCPN" />}

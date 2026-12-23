@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { useViewSetting } from "../viewer/view-state";
+import type { ControlsProps } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
 import type { PlotParams } from "react-plotly.js";
 import { ThemedPlot as Plot, usePlotColors } from "./themed-plot";
 import { useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
@@ -93,14 +94,34 @@ const SCALES: Option<Scale>[] = [
   { value: "linear", label: "Linear time", description: "Durations to scale" },
 ];
 
-/** Distribution of case durations (histogram or ECDF) with median/mean/p90 markers, on a log/linear axis. */
-export function CaseDurationChart(props: ViewerProps<CaseDurations>) {
+/** The plot type and time axis of the case duration chart. Also its view-state keys. */
+export interface CaseDurationControls {
+  /** Histogram, or the share of cases finished within a duration. Default "histogram". */
+  mode: "histogram" | "ecdf";
+  /** Default "log". */
+  scale: "log" | "linear";
+}
+
+export const DEFAULT_CASE_DURATION_CONTROLS: CaseDurationControls = { mode: "histogram", scale: "log" };
+
+/** Props of {@link CaseDurationChart}. View-state keys: `mode`, `scale`. One `ViewStateProvider`
+ *  serves one view. */
+export interface CaseDurationChartProps
+  extends ViewerProps<CaseDurations>,
+    ControlsProps<CaseDurationControls> {}
+
+/** Distribution of case durations (histogram or ECDF) with median/mean/p90 markers, on a log/linear axis.
+ *  Honors: format.duration. */
+export function CaseDurationChart(props: CaseDurationChartProps) {
   const { data } = props;
   // Honor the shared duration format (preferences) for the prominent stat labels.
   const fmt = useViewerConfig(props).format?.duration ?? formatDurationMs;
   const colors = usePlotColors(COLORS);
-  const [mode, setMode] = useViewSetting<Mode>("mode", "histogram");
-  const [scale, setScale] = useViewSetting<Scale>("scale", "log");
+  const [controls, set] = useControls(DEFAULT_CASE_DURATION_CONTROLS, props);
+  const { mode, scale } = controls;
+  const fixed = (k: keyof CaseDurationControls) => isFixedControl(props.controls, props.onControlsChange, k);
+  const setMode = (mode: Mode) => set({ mode });
+  const setScale = (scale: Scale) => set({ scale });
 
   // Pre-transform values onto a linear Plotly axis (log10 for "log") to avoid its log-axis bar-width
   // quirk, where widths would be interpreted in log10 units.
@@ -238,8 +259,14 @@ export function CaseDurationChart(props: ViewerProps<CaseDurations>) {
             )
           }
         >
-          <OptionMenu label="Show" value={mode} options={MODES} onChange={setMode} />
-          <OptionMenu label="Axis" value={scale} options={SCALES} onChange={setScale} />
+          <OptionMenu label="Show" value={mode} options={MODES} onChange={setMode} readOnly={fixed("mode")} />
+          <OptionMenu
+            label="Axis"
+            value={scale}
+            options={SCALES}
+            onChange={setScale}
+            readOnly={fixed("scale")}
+          />
         </Toolbar>
       </div>
       {!empty && (

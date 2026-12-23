@@ -5,12 +5,14 @@ import { Legend } from "./Legend";
 import { FrequencyPicker } from "../inputs/FrequencyPicker";
 import type { ColorResolver } from "./VizContext";
 import type { ArcType } from "./types";
+import type { LayoutDirection } from "../viewer/viewer-config";
+import type { OcDeclareFixedControls } from "./controls";
 
 const ALL_ARC_TYPES: ArcType[] = ["AS", "EF", "EP", "DF", "DP"];
 
-export interface ControlsCardProps {
-  direction: "RIGHT" | "DOWN";
-  onDirectionChange: (d: "RIGHT" | "DOWN") => void;
+export interface SettingsCardProps {
+  direction: LayoutDirection;
+  onDirectionChange: (d: LayoutDirection) => void;
   textLabels: boolean;
   onTextLabelsChange: (v: boolean) => void;
   hiddenArcTypes: ReadonlySet<string>;
@@ -34,24 +36,29 @@ export interface ControlsCardProps {
   arcsCount?: number;
   activityColor: ColorResolver;
   objectTypeColor: ColorResolver;
+  /** Settings shown disabled with their value, for fields the host fixes. */
+  fixed?: OcDeclareFixedControls;
 }
 
 function SegButton({
   active,
   title,
   onClick,
+  disabled,
   children,
 }: {
   active: boolean;
   title: string;
   onClick: () => void;
+  disabled?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
       aria-pressed={active}
-      className={`px-1.5 py-1 text-[11px] leading-none ${active ? "bg-(--gray-12) text-(--gray-1)" : "bg-(--color-panel-solid) text-(--gray-9) hover:bg-(--gray-a3)"}`}
+      disabled={disabled}
+      className={`px-1.5 py-1 text-[11px] leading-none disabled:opacity-60 disabled:cursor-default ${active ? "bg-(--gray-12) text-(--gray-1)" : "bg-(--color-panel-solid) text-(--gray-9) hover:bg-(--gray-a3)"}`}
       title={title}
       onClick={onClick}
     >
@@ -60,8 +67,8 @@ function SegButton({
   );
 }
 
-/** The shared controls/legend card of the OC-DECLARE surface (viewer and editor). */
-export function ControlsCard({
+/** The shared settings/legend card of the OC-DECLARE surface (viewer and editor). */
+export function SettingsCard({
   direction,
   onDirectionChange,
   textLabels,
@@ -82,7 +89,8 @@ export function ControlsCard({
   arcsCount,
   activityColor,
   objectTypeColor,
-}: ControlsCardProps) {
+  fixed = {},
+}: SettingsCardProps) {
   const hasActivityCounts = useMemo(
     () => !!activityCounts && activities.some((a) => (activityCounts[a] ?? 0) > 0),
     [activityCounts, activities],
@@ -106,16 +114,18 @@ export function ControlsCard({
       <div className="flex items-center gap-1 mb-2">
         <div className="flex items-center rounded-md border border-(--gray-6) overflow-hidden">
           <SegButton
-            active={direction === "RIGHT"}
+            active={direction === "LR"}
             title="Horizontal layout"
-            onClick={() => onDirectionChange("RIGHT")}
+            onClick={() => onDirectionChange("LR")}
+            disabled={fixed.direction}
           >
             <PiArrowRight />
           </SegButton>
           <SegButton
-            active={direction === "DOWN"}
+            active={direction === "TB"}
             title="Vertical layout"
-            onClick={() => onDirectionChange("DOWN")}
+            onClick={() => onDirectionChange("TB")}
+            disabled={fixed.direction}
           >
             <PiArrowDown />
           </SegButton>
@@ -125,6 +135,7 @@ export function ControlsCard({
             active={!textLabels}
             title="Show object involvement as dots"
             onClick={() => onTextLabelsChange(false)}
+            disabled={fixed.textLabels}
           >
             •••
           </SegButton>
@@ -132,6 +143,7 @@ export function ControlsCard({
             active={textLabels}
             title="Show object involvement as ∀/ALL()/ANY() text"
             onClick={() => onTextLabelsChange(true)}
+            disabled={fixed.textLabels}
           >
             ∀
           </SegButton>
@@ -156,7 +168,8 @@ export function ControlsCard({
                     type="button"
                     aria-pressed={hidden}
                     onClick={() => onToggleArcType(t)}
-                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border transition-colors ${
+                    disabled={fixed.hiddenArcTypes}
+                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border transition-colors disabled:opacity-60 ${
                       hidden
                         ? "bg-(--gray-3) text-(--gray-8) border-(--gray-6) line-through"
                         : "bg-(--gray-12) text-(--gray-1) border-(--gray-12)"
@@ -182,7 +195,13 @@ export function ControlsCard({
           </Text>
           <Popover.Root>
             <Popover.Trigger>
-              <Button size="1" variant="soft" color="gray" className="w-full justify-between">
+              <Button
+                size="1"
+                variant="soft"
+                color="gray"
+                className="w-full justify-between"
+                disabled={fixed.hiddenObjectTypes}
+              >
                 {selectedObjectTypes.size}/{objectTypes.length} shown
                 <PiCaretDown className="opacity-70" />
               </Button>
@@ -222,7 +241,13 @@ export function ControlsCard({
           </Text>
           <Popover.Root>
             <Popover.Trigger>
-              <Button size="1" variant="soft" color="gray" className="w-full justify-between">
+              <Button
+                size="1"
+                variant="soft"
+                color="gray"
+                className="w-full justify-between"
+                disabled={fixed.hiddenActivities}
+              >
                 {shownActivityCount}/{activities.length} shown
                 <PiCaretDown className="opacity-70" />
               </Button>

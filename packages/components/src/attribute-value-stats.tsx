@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Badge, Slider, Text } from "@r4pm/components/ui";
-import { ThemedPlot } from "./charts/themed-plot";
+import { LazyThemedPlot as ThemedPlot } from "./charts/lazy-themed-plot";
 import { FrequencyPicker } from "./inputs/FrequencyPicker";
 import { RankedBarList } from "./shared/RankedBarList";
 
@@ -14,13 +14,15 @@ interface NumericFields {
   min: number;
   max: number;
   mean: number;
-  hist_bin_edges: number[];
-  hist_counts: number[];
+  /** Histogram bin edges (one more than `hist_counts`). Without both, no histogram is drawn. */
+  hist_bin_edges?: number[];
+  hist_counts?: number[];
   count: number;
   null_count: number;
 }
 
-/** Mirrors the backend `OcelAttributeStats` (structurally assignable from the generated type). */
+/** Mirrors the backend `OcelAttributeStats` (structurally assignable from the generated type). The
+ *  histogram fields are optional. */
 export type OcelAttributeStats =
   | ({ kind: "Float" } & NumericFields)
   | ({ kind: "Integer" } & NumericFields)
@@ -30,8 +32,9 @@ export type OcelAttributeStats =
       kind: "Time";
       min: string;
       max: string;
-      hist_bin_edges_ms: number[];
-      hist_counts: number[];
+      /** Histogram bin edges in ms. Without both, no histogram is drawn. */
+      hist_bin_edges_ms?: number[];
+      hist_counts?: number[];
       count: number;
       null_count: number;
     }
@@ -278,17 +281,19 @@ export function AttributeValueStats({ stat, value, onChange }: AttributeValueSta
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
         <StatStrip items={items} />
-        <Histogram
-          centers={binCenters(stat.hist_bin_edges)}
-          counts={stat.hist_counts}
-          domMin={domMin}
-          domMax={domMax}
-          selLo={sel?.min ?? null}
-          selHi={sel?.max ?? null}
-          interactive={interactive}
-          onRange={(lo, hi) => emit(lo, hi)}
-          onReset={() => emit(null, null)}
-        />
+        {stat.hist_bin_edges && stat.hist_counts && (
+          <Histogram
+            centers={binCenters(stat.hist_bin_edges)}
+            counts={stat.hist_counts}
+            domMin={domMin}
+            domMax={domMax}
+            selLo={sel?.min ?? null}
+            selHi={sel?.max ?? null}
+            interactive={interactive}
+            onRange={(lo, hi) => emit(lo, hi)}
+            onReset={() => emit(null, null)}
+          />
+        )}
         {interactive && (
           <>
             {domMax > domMin && (
@@ -332,7 +337,7 @@ export function AttributeValueStats({ stat, value, onChange }: AttributeValueSta
       { label: "count", value: stat.count.toLocaleString("en") },
       { label: "missing", value: pct(stat.null_count, total) },
     ];
-    const edges = stat.hist_bin_edges_ms;
+    const edges = stat.hist_bin_edges_ms ?? [];
     const msMin = edges.length ? edges[0] : Date.parse(stat.min);
     const msMax = edges.length ? edges[edges.length - 1] : Date.parse(stat.max);
     const selFrom = sel?.from ? Date.parse(sel.from) : null;
@@ -341,17 +346,19 @@ export function AttributeValueStats({ stat, value, onChange }: AttributeValueSta
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
         <StatStrip items={items} />
-        <Histogram
-          centers={binCenters(stat.hist_bin_edges_ms)}
-          counts={stat.hist_counts}
-          domMin={Math.min(msMin, selFrom ?? msMin)}
-          domMax={Math.max(msMax, selTo ?? msMax)}
-          selLo={selFrom}
-          selHi={selTo}
-          interactive={interactive}
-          onRange={(lo, hi) => emit(new Date(lo).toISOString(), new Date(hi).toISOString())}
-          onReset={() => emit(null, null)}
-        />
+        {stat.hist_bin_edges_ms && stat.hist_counts && (
+          <Histogram
+            centers={binCenters(stat.hist_bin_edges_ms)}
+            counts={stat.hist_counts}
+            domMin={Math.min(msMin, selFrom ?? msMin)}
+            domMax={Math.max(msMax, selTo ?? msMax)}
+            selLo={selFrom}
+            selHi={selTo}
+            interactive={interactive}
+            onRange={(lo, hi) => emit(new Date(lo).toISOString(), new Date(hi).toISOString())}
+            onReset={() => emit(null, null)}
+          />
+        )}
         {interactive && (
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, flexWrap: "wrap" }}>
             <Text size="1" color="gray">

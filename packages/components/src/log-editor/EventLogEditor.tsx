@@ -1,3 +1,6 @@
+import type { ControlsProps } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import { ReadOnlyValue } from "../kit";
 import { Fragment, type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import {
   Button,
@@ -37,11 +40,26 @@ import {
   setCaseCount,
 } from "./model";
 
-export interface EventLogEditorProps {
+export type EventLogEditorView = "traces" | "table";
+
+/** The shown view of the EventLogEditor. Also its view-state key. */
+export interface EventLogEditorControls {
+  /** Traces as activity chips, or the event and case tables. Default "traces". */
+  view: EventLogEditorView;
+}
+
+export const DEFAULT_EVENT_LOG_EDITOR_CONTROLS: EventLogEditorControls = { view: "traces" };
+
+const ALL_VIEWS: EventLogEditorView[] = ["traces", "table"];
+
+/** Props of {@link EventLogEditor}. View-state key: `view`. One `ViewStateProvider` serves one view. */
+export interface EventLogEditorProps extends ControlsProps<EventLogEditorControls> {
   model: EventLogModel;
   onChange: (model: EventLogModel) => void;
-  /** Optional action bar rendered at the top-right (e.g. studio Save / Import). */
-  actions?: ReactNode;
+  /** Extra UI at the end of the toolbar, e.g., Save or Import buttons. */
+  toolbarEnd?: ReactNode;
+  /** The views offered, in order; the switch is hidden with one. Default both. */
+  views?: EventLogEditorView[];
 }
 
 function TraceChip({ activity, onRemove }: { activity: string; onRemove: () => void }) {
@@ -399,8 +417,22 @@ function CaseSettings({
 
 /** Controlled, backend-free event-log authoring surface. Combobox-driven trace builder by default;
  *  an opt-in table view exposes timestamps, typed attributes and the grammar quick-add. */
-export function EventLogEditor({ model, onChange, actions }: EventLogEditorProps) {
-  const [view, setView] = useState<"traces" | "table">("traces");
+export function EventLogEditor({
+  model,
+  onChange,
+  toolbarEnd,
+  views = ALL_VIEWS,
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
+}: EventLogEditorProps) {
+  const [controls, set] = useControls(DEFAULT_EVENT_LOG_EDITOR_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const view = views.includes(controls.view) ? controls.view : (views[0] ?? "traces");
+  const setView = (view: EventLogEditorView) => set({ view });
   // Start an empty log with one ready-to-type trace rather than a bare "New case" button.
   const seedFirst = model.rows.length === 0;
   const [draftCases, setDraftCases] = useState<string[]>(() => (seedFirst ? ["case-1"] : []));
@@ -466,22 +498,34 @@ export function EventLogEditor({ model, onChange, actions }: EventLogEditorProps
           borderBottom: "1px solid var(--gray-5)",
         }}
       >
-        <Button
-          size="1"
-          variant={view === "traces" ? "solid" : "soft"}
-          color="gray"
-          onClick={() => setView("traces")}
-        >
-          <PiTreeView size={13} /> Traces
-        </Button>
-        <Button
-          size="1"
-          variant={view === "table" ? "solid" : "soft"}
-          color="gray"
-          onClick={() => setView("table")}
-        >
-          <PiTable size={13} /> Table
-        </Button>
+        {views.length > 1 && isFixedControl(controlled, onControlsChange, "view") && (
+          <ReadOnlyValue label="View" value={view === "traces" ? "Traces" : "Table"} />
+        )}
+        {views.length > 1 &&
+          !isFixedControl(controlled, onControlsChange, "view") &&
+          views.map((v) =>
+            v === "traces" ? (
+              <Button
+                key={v}
+                size="1"
+                variant={view === "traces" ? "solid" : "soft"}
+                color="gray"
+                onClick={() => setView("traces")}
+              >
+                <PiTreeView size={13} /> Traces
+              </Button>
+            ) : (
+              <Button
+                key={v}
+                size="1"
+                variant={view === "table" ? "solid" : "soft"}
+                color="gray"
+                onClick={() => setView("table")}
+              >
+                <PiTable size={13} /> Table
+              </Button>
+            ),
+          )}
         <Popover.Root>
           <Popover.Trigger>
             <Button size="1" variant="ghost" color="gray">
@@ -501,7 +545,7 @@ export function EventLogEditor({ model, onChange, actions }: EventLogEditorProps
           {model.rows.length === 1 ? "" : "s"}
         </Text>
         <div style={{ flex: 1 }} />
-        {actions}
+        {toolbarEnd}
       </div>
 
       {view === "traces" ? (

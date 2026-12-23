@@ -1,10 +1,12 @@
 import { Button, IconButton, Popover, Select, Slider, Switch, Text, TextField } from "@r4pm/components/ui";
 import { type JSX, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type Option, OptionMenu, Segmented, Toolbar } from "../kit";
-import { useViewSetting } from "../viewer/view-state";
+import { type ControlsProps, useLoad, type ViewLoader } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
 import { PiChartLineDown, PiChartLineUp, PiSlidersHorizontal, PiX } from "react-icons/pi";
 import { ThemedPlot as Plot } from "./themed-plot";
 import { ErrorState } from "../feedback/ErrorState";
+import { IndeterminateBar } from "../feedback/IndeterminateBar";
 import { LoadingState } from "../feedback/LoadingState";
 import { colorForSeed, useViewerConfig } from "../viewer/viewer-config";
 import { pickTimeUnit } from "./variant-time-profile-data";
@@ -48,7 +50,42 @@ export interface DottedChartAxisConfig {
   color: DottedChartColorAxis;
 }
 
-const DEFAULT_AXIS: DottedChartAxisConfig = { x: "Time", y: "Case", color: "Activity" };
+/** The settings of the dotted chart: the three axes (engine parameters, the host computes the dots
+ *  for them) and how the chart draws them. Also its view-state keys. */
+export interface DottedChartControls extends DottedChartAxisConfig {
+  /** Row order. "end" and "span" need a time x axis and fall back to "start". Default "start". */
+  caseOrder: DottedChartCaseOrder;
+  /** "up": the first rows in `caseOrder` at the bottom. Default "up". */
+  direction: "up" | "down";
+  /** Show the row labels. Default true. */
+  rowLabels: boolean;
+  /** Size the dots by how many are visible. Default true. */
+  autoDotSize: boolean;
+  /** Factor on the automatic dot size. Default 1. */
+  autoDotScale: number;
+  /** Dot diameter in px without `autoDotSize`. Default 3. */
+  markerSize: number;
+  /** Dot opacity in percent. Default 65. */
+  markerOpacity: number;
+  /** Hover tooltips on dots. Default false. */
+  hoverEnabled: boolean;
+}
+
+export const DEFAULT_DOTTED_CHART_CONTROLS: DottedChartControls = {
+  x: "Time",
+  y: "Case",
+  color: "Activity",
+  caseOrder: "start",
+  direction: "up",
+  rowLabels: true,
+  autoDotSize: true,
+  autoDotScale: 1,
+  markerSize: 3,
+  markerOpacity: 65,
+  hoverEnabled: false,
+};
+
+const ENGINE: readonly (keyof DottedChartControls)[] = ["x", "y", "color"];
 const TIMESTAMP_KEY = "time:timestamp";
 
 const X_AXES: Option<DottedChartXAxis>[] = [
@@ -157,42 +194,76 @@ function colorAxisTitle(c: DottedChartColorAxis): string {
   return `${c.EventAttribute} (event)`;
 }
 
-export interface DottedChartProps {
-  /** Computed dots (`dots_per_color` + `y_values`). Undefined while loading. */
-  data?: DottedChartData;
-  loading?: boolean;
-  error?: unknown;
-  onRetry?: () => void;
-  /** Controlled axis selection (the viz `controls`). Defaults to Time/Case/Activity when omitted. */
-  controls?: DottedChartAxisConfig;
-  /** When provided, shows the axis "Configure" popover and reports changes here; omit to hide axis controls (e.g. no backend). */
-  onControlsChange?: (next: DottedChartAxisConfig) => void;
+interface DottedChartBaseProps extends ControlsProps<DottedChartControls> {
   /** Optional bridge for downstream filtering (time-range selection). */
   onSelect?: (s: { scope: string; key: string }) => void;
   /** @deprecated The host panel shows the title. */
   title?: string;
 }
 
-/** Configurable dotted chart; backend-free, host owns the fetch and passes `data` + a controlled `axis`. */
-export function DottedChart({
-  data,
-  loading,
-  error,
-  onRetry,
-  controls: axis = DEFAULT_AXIS,
-  onControlsChange: onAxisChange,
-  onSelect,
-}: DottedChartProps): JSX.Element {
+/** Props of {@link DottedChart}: the dots from the host (`data`, with its own `loading`, `error`
+ *  and `onRetry`) or fetched by the chart (`load`). The axes are engine parameters: interactive
+ *  with `onControlsChange` or `load` unless pinned in `controls` without `onControlsChange`, else
+ *  plain text. The other {@link DottedChartControls} are interactive without a handler; one pinned
+ *  without `onControlsChange` shows as a disabled widget. View-state keys: the fields of `DottedChartControls`. One
+ *  `ViewStateProvider` serves one view. */
+export type DottedChartProps = DottedChartBaseProps &
+  (
+    | {
+        /** Computed dots (`dots_per_color` + `y_values`). Undefined while loading. */
+        data?: DottedChartData;
+        loading?: boolean;
+        error?: unknown;
+        onRetry?: () => void;
+        load?: never;
+      }
+    | {
+        data?: never;
+        loading?: never;
+        error?: never;
+        onRetry?: never;
+        /** Fetch the dots for the axes (see `ViewLoader`). */
+        load: ViewLoader<DottedChartData, DottedChartControls>;
+      }
+  );
+
+/** Configurable dotted chart; backend-free: the host computes the dots for the axes (`data`) or
+ *  the chart fetches them (`load`). */
+export function DottedChart(props: DottedChartProps): JSX.Element {
+  const { controls: controlled, onControlsChange, defaultControls, onSelect } = props;
+  const [controls, setControls] = useControls(DEFAULT_DOTTED_CHART_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const loaded = useLoad(props.data, props.load, controls, ENGINE);
+  const data = loaded.data;
+  const loading = props.load ? loaded.loading && !data : props.loading;
+  const error = props.load ? loaded.error : props.error;
+  const onRetry = props.load ? loaded.retry : props.onRetry;
+  const editable = onControlsChange !== undefined || props.load !== undefined;
+  const fixed = (k: keyof DottedChartControls) => isFixedControl(controlled, onControlsChange, k);
+  const axisFixed = (k: "x" | "y" | "color") => !editable || fixed(k);
   const { colorOf } = useViewerConfig({});
   const plotID = useRef(Math.random().toString());
-  const [markerSize, setMarkerSize] = useViewSetting("markerSize", 3);
-  const [markerOpacity, setMarkerOpacity] = useViewSetting("markerOpacity", 65);
-  const [hoverEnabled, setHoverEnabled] = useViewSetting("hoverEnabled", false);
-  const [direction, setDirection] = useViewSetting<"up" | "down">("direction", "up");
-  const [storedOrder, setCaseOrder] = useViewSetting<unknown>("caseOrder", "start");
-  const [showRowLabels, setShowRowLabels] = useViewSetting("rowLabels", true);
-  const [autoSize, setAutoSize] = useViewSetting("autoDotSize", true);
-  const [autoScale, setAutoScale] = useViewSetting("autoDotScale", 1);
+  const {
+    markerSize,
+    markerOpacity,
+    hoverEnabled,
+    direction,
+    caseOrder: storedOrder,
+    rowLabels: showRowLabels,
+    autoDotSize: autoSize,
+    autoDotScale: autoScale,
+  } = controls;
+  const setMarkerSize = (markerSize: number) => setControls({ markerSize });
+  const setMarkerOpacity = (markerOpacity: number) => setControls({ markerOpacity });
+  const setHoverEnabled = (hoverEnabled: boolean) => setControls({ hoverEnabled });
+  const setDirection = (direction: "up" | "down") => setControls({ direction });
+  const setCaseOrder = (caseOrder: DottedChartCaseOrder) => setControls({ caseOrder });
+  const setShowRowLabels = (rowLabels: boolean) => setControls({ rowLabels });
+  const setAutoSize = (autoDotSize: boolean) => setControls({ autoDotSize });
+  const setAutoScale = (autoDotScale: number) => setControls({ autoDotScale });
   // Drive the auto dot size.
   const [zoom, setZoom] = useState<{ x: [number, number] | null; y: [number, number] | null }>({
     x: null,
@@ -211,7 +282,7 @@ export function DottedChart({
   // Bumped by "Reset zoom". Otherwise `uirevision` keeps Plotly's zoom across re-renders.
   const [zoomReset, setZoomReset] = useState(0);
 
-  const { x: xAxisConfig, y: yAxisConfig, color: colorAxisConfig } = axis;
+  const { x: xAxisConfig, y: yAxisConfig, color: colorAxisConfig } = controls;
   const timedX = xAxisConfig === "Time" || xAxisConfig === "TimeSinceCaseStart";
   const orderOptions = timedX ? ORDERS_TIMED : ORDERS_UNTIMED;
   const caseOrder: DottedChartCaseOrder = orderOptions.includes(storedOrder as DottedChartCaseOrder)
@@ -226,7 +297,7 @@ export function DottedChart({
   // New data resets Plotly's zoom too, via `uirevision`.
   const dataRev = useRef({ data, rev: 0 });
   if (dataRev.current.data !== data) dataRev.current = { data, rev: dataRev.current.rev + 1 };
-  const setAxis = (patch: Partial<DottedChartAxisConfig>) => onAxisChange?.({ ...axis, ...patch });
+  const setAxis = (patch: Partial<DottedChartAxisConfig>) => setControls(patch);
 
   const durationUnit = useMemo(() => {
     let max = 0;
@@ -392,6 +463,7 @@ export function DottedChart({
         paddingBottom: "0.5rem",
       }}
     >
+      {props.load && loaded.loading && data && <IndeterminateBar />}
       <div data-export-ignore>
         <Toolbar
           end={
@@ -406,14 +478,13 @@ export function DottedChart({
             )
           }
         >
-          {onAxisChange && (
-            <OptionMenu
-              label="X axis"
-              value={xAxisConfig}
-              options={X_AXES}
-              onChange={(v) => setAxis({ x: v })}
-            />
-          )}
+          <OptionMenu
+            label="X axis"
+            value={xAxisConfig}
+            options={X_AXES}
+            onChange={(v) => setAxis({ x: v })}
+            readOnly={axisFixed("x")}
+          />
           <Popover.Root>
             <Popover.Trigger>
               <button type="button" className="r4pm-option-trigger">
@@ -441,8 +512,8 @@ export function DottedChart({
                 </Popover.Close>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: 12 }}>
-                {onAxisChange && (
-                  <OptionSection title="Axes">
+                <OptionSection title="Axes">
+                  {!axisFixed("x") && (
                     <OptionRow label="X axis">
                       <Select.Root
                         size="1"
@@ -458,30 +529,39 @@ export function DottedChart({
                         </Select.Content>
                       </Select.Root>
                     </OptionRow>
-                    <OptionRow label="Y axis">
+                  )}
+                  <OptionRow label="Y axis">
+                    {axisFixed("y") ? (
+                      <Text size="2">{yAxisTitle(yAxisConfig)}</Text>
+                    ) : (
                       <AxisChoice
                         value={yAxisConfig}
                         fixed={["Case", "Resource"]}
                         defaultAttribute="concept:name"
                         onChange={(y) => setAxis({ y: y as DottedChartYAxis })}
                       />
-                    </OptionRow>
-                    <OptionRow label="Color">
+                    )}
+                  </OptionRow>
+                  <OptionRow label="Color">
+                    {axisFixed("color") ? (
+                      <Text size="2">{colorAxisTitle(colorAxisConfig)}</Text>
+                    ) : (
                       <AxisChoice
                         value={colorAxisConfig}
                         fixed={["Activity", "Resource"]}
                         defaultAttribute="concept:name"
                         onChange={(c) => setAxis({ color: c as DottedChartColorAxis })}
                       />
-                    </OptionRow>
-                  </OptionSection>
-                )}
+                    )}
+                  </OptionRow>
+                </OptionSection>
                 <OptionSection title={yAxisConfig === "Case" ? "Cases" : "Rows"}>
                   <OptionRow label="Order by">
                     <Select.Root
                       size="1"
                       value={caseOrder}
                       onValueChange={(v) => setCaseOrder(v as DottedChartCaseOrder)}
+                      disabled={fixed("caseOrder")}
                     >
                       <Select.Trigger variant="surface" style={{ width: "100%" }} />
                       <Select.Content>
@@ -498,6 +578,7 @@ export function DottedChart({
                       value={direction}
                       options={DIRECTIONS}
                       onChange={setDirection}
+                      disabled={fixed("direction")}
                       fill
                       aria-label="Direction"
                     />
@@ -508,7 +589,12 @@ export function DottedChart({
                       : `${orderText.low} at the top, ${orderText.high} at the bottom.`}
                   </Text>
                   <OptionRow label="Row labels">
-                    <Switch size="1" checked={showRowLabels} onCheckedChange={setShowRowLabels} />
+                    <Switch
+                      size="1"
+                      checked={showRowLabels}
+                      onCheckedChange={setShowRowLabels}
+                      disabled={fixed("rowLabels")}
+                    />
                   </OptionRow>
                 </OptionSection>
                 <OptionSection title="Dots">
@@ -517,6 +603,7 @@ export function DottedChart({
                       value={autoSize ? "auto" : "fixed"}
                       options={DOT_SIZES}
                       onChange={(v) => setAutoSize(v === "auto")}
+                      disabled={fixed("autoDotSize")}
                       fill
                       aria-label="Dot size"
                     />
@@ -530,6 +617,7 @@ export function DottedChart({
                       step={0.1}
                       format={(v) => `${v.toFixed(1)}x`}
                       onChange={setAutoScale}
+                      disabled={fixed("autoDotScale")}
                     />
                   ) : (
                     <OptionSlider
@@ -540,6 +628,7 @@ export function DottedChart({
                       step={1}
                       format={(v) => `${v}px`}
                       onChange={setMarkerSize}
+                      disabled={fixed("markerSize")}
                     />
                   )}
                   <OptionSlider
@@ -550,9 +639,15 @@ export function DottedChart({
                     step={1}
                     format={(v) => `${Math.round(v)}%`}
                     onChange={setMarkerOpacity}
+                    disabled={fixed("markerOpacity")}
                   />
                   <OptionRow label="Hover details">
-                    <Switch size="1" checked={hoverEnabled} onCheckedChange={setHoverEnabled} />
+                    <Switch
+                      size="1"
+                      checked={hoverEnabled}
+                      onCheckedChange={setHoverEnabled}
+                      disabled={fixed("hoverEnabled")}
+                    />
                   </OptionRow>
                 </OptionSection>
               </div>
@@ -636,6 +731,7 @@ function OptionSlider({
   step,
   format,
   onChange,
+  disabled,
 }: {
   label: string;
   value: number;
@@ -644,6 +740,7 @@ function OptionSlider({
   step: number;
   format: (v: number) => string;
   onChange: (v: number) => void;
+  disabled?: boolean;
 }) {
   return (
     <OptionRow label={label}>
@@ -655,6 +752,7 @@ function OptionSlider({
         step={step}
         value={[value]}
         onValueChange={(v) => onChange(v[0]!)}
+        disabled={disabled}
       />
       <Text
         size="1"

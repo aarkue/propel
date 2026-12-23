@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { colorForKey, formatDuration } from "@r4pm/components";
-import type { AlignmentStyle, ColorResolver, ViewerFormat } from "@r4pm/components";
+import type { AlignmentStyle, ColorResolver, EdgeRouting, ViewerFormat } from "@r4pm/components";
 
 export type { DurationStyle } from "@r4pm/components";
 import type { DurationStyle } from "@r4pm/components";
@@ -8,7 +8,7 @@ export type { AlignmentStyle };
 
 /** Edge routing of the process maps (DFG, OC-DFG, OCEL type graph). `diagonal` (the default) draws
  *  flowing edges, `orthogonal` straight channels with right-angle bends. */
-export type DfgRouting = "orthogonal" | "diagonal";
+export type DfgRouting = EdgeRouting;
 
 /** Cross-cutting display preferences consumed by every viewer via the shell's `ViewerConfigProvider`; persisted to localStorage. */
 export interface PreferencesState {

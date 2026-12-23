@@ -57,7 +57,8 @@ export interface EventTypeSignatures {
 
 export interface EventSignatures {
   event_types: EventTypeSignatures[];
-  object_types: string[];
+  /** The matrix columns. Default: every object type in `per_object_type`, sorted. */
+  object_types?: string[];
 }
 
 /** How the events of one event type relate to one object type, over all its signatures. */
@@ -88,6 +89,7 @@ export type EventSignaturesViewProps = ViewerProps<EventSignatures>;
  * cell gives how many objects of the column's type one event relates to; darker cells relate more,
  * and a count above 1 (bold) means an event relates to several objects of that type, which a log
  * flattened on that type repeats. Below, the exact mixes of the selected event type.
+ * Honors: colorOf.
  */
 export function EventSignaturesView({ data, colorOf }: EventSignaturesViewProps) {
   const cfg = useViewerConfig({ colorOf });
@@ -100,7 +102,12 @@ export function EventSignaturesView({ data, colorOf }: EventSignaturesViewProps)
     if (sort === "name") r.sort((a, b) => a.et.event_type.localeCompare(b.et.event_type));
     return r;
   }, [data.event_types, sort]);
-  const columns = data.object_types;
+  const columns = useMemo(
+    () =>
+      data.object_types ??
+      [...new Set(data.event_types.flatMap((et) => et.per_object_type.map((c) => c.object_type)))].sort(),
+    [data],
+  );
   const maxMean = Math.max(1.0001, ...rows.flatMap((r) => [...r.cells.values()].map((c) => c.mean)));
 
   if (rows.length === 0) {

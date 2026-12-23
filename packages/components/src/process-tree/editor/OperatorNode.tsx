@@ -11,8 +11,8 @@ import { type OperatorData, useTreeEditor } from "./Editor";
 import { AddChildSlot, InsertParentButton } from "./menus";
 
 export default function OperatorNode({ data, id, selected }: NodeProps<Node<OperatorData>>) {
-  const { readOnly, apply, nodeOverlay, dropTarget, multiSelect } = useTreeEditor();
-  const ov = nodeOverlay?.(id, data);
+  const { readOnly, apply, nodeOverlay, pathOf, dropTarget, multiSelect } = useTreeEditor();
+  const ov = nodeOverlay?.(id, data, pathOf(id));
   const onClick = ov?.onClick ?? data.onClick;
 
   return (
@@ -57,6 +57,7 @@ export default function OperatorNode({ data, id, selected }: NodeProps<Node<Oper
           ...ov?.style,
         }}
         onClick={onClick}
+        onContextMenu={ov?.onContextMenu}
       >
         <span className="operator-symbol">{OPERATOR_SYMBOL[data.operator_type]}</span>
         {data.invalid && (

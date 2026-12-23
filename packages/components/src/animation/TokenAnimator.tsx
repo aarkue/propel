@@ -161,6 +161,12 @@ export function TokenAnimator({
   legend,
   nodes,
   unit = "active",
+  time,
+  onTimeChange,
+  speed: speedSeconds = 60,
+  onSpeedChange,
+  speedReadOnly,
+  autoPlay = false,
 }: {
   bounds: Rect;
   scene: ReactNode;
@@ -171,20 +177,52 @@ export function TokenAnimator({
   nodes?: Record<string, AnimatedNode>;
   /** Word after the count of moving tokens, e.g., "cases" or "objects". */
   unit?: string;
+  /** Moves the playhead when it changes (epoch ms); null keeps it. */
+  time?: number | null;
+  /** The playhead after a seek, a pause or the end of playback; not on every frame. */
+  onTimeChange?: (ms: number) => void;
+  /** Seconds the whole range plays in. */
+  speed?: number;
+  onSpeedChange?: (seconds: number) => void;
+  /** Show the speed as plain text, without the menu. */
+  speedReadOnly?: boolean;
+  /** Start playing on mount and when `range` changes. */
+  autoPlay?: boolean;
 }) {
   const { ref: boxRef, element: boxEl, size } = useElementSize<HTMLDivElement>();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const box = useMemo(() => ({ w: size?.width ?? 800, h: size?.height ?? 600 }), [size]);
-  const [t, setT] = useState(range[0]);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState("60");
+  const clamp = (ms: number) => Math.min(range[1], Math.max(range[0], ms));
+  const [t, setT] = useState(() => (time != null ? clamp(time) : range[0]));
+  const [playing, setPlaying] = useState(autoPlay);
+  const [ownSpeed, setOwnSpeed] = useState(speedSeconds);
+  const speed = String(onSpeedChange ? speedSeconds : ownSpeed);
+  const setSpeed = (v: string) => (onSpeedChange ? onSpeedChange(Number(v)) : setOwnSpeed(Number(v)));
+  const reported = useRef<number | null>(time ?? null);
+  const report = (ms: number) => {
+    reported.current = ms;
+    onTimeChange?.(ms);
+  };
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new `time` from the host moves the playhead
+  useEffect(() => {
+    if (time == null || time === reported.current) return;
+    reported.current = time;
+    setT(clamp(time));
+  }, [time]);
   const [marks, setMarks] = useState<Marks>("glow");
   // Keyed on the values, so a caller passing a fresh but equal `bounds` keeps the user's view.
   const boundsKey = `${bounds.min.x},${bounds.min.y},${bounds.max.x},${bounds.max.y}`;
   const tRef = useRef(t);
   tRef.current = t;
+  const shownRange = useRef(`${range[0]}|${range[1]}`);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new range restarts playback
   useEffect(() => {
-    setPlaying(false);
+    const key = `${range[0]}|${range[1]}`;
+    if (shownRange.current === key) return;
+    shownRange.current = key;
+    setPlaying(autoPlay);
     setT(range[0]);
   }, [range[0], range[1]]);
   const sprite = useSprites();
@@ -220,6 +258,7 @@ export function TokenAnimator({
       if (next >= range[1]) {
         setT(range[1]);
         setPlaying(false);
+        reportRef.current(range[1]);
         return;
       }
       setT(next);
@@ -332,7 +371,9 @@ export function TokenAnimator({
   const area = `M0,40 ${curve.map((c, i) => `L${(i / (DENSITY_BINS - 1)) * 1000},${40 - (c / peak) * 36}`).join(" ")} L1000,40 Z`;
   const scrubTo = (clientX: number, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
-    setT(range[0] + Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * span);
+    const at = range[0] + Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * span;
+    setT(at);
+    return at;
   };
   const date = new Date(t);
 
@@ -353,7 +394,8 @@ export function TokenAnimator({
           aria-label={playing ? "Pause" : "Play"}
           onClick={() => {
             if (t >= range[1]) setT(range[0]);
-            setPlaying((p) => !p);
+            if (playing) report(t);
+            setPlaying(!playing);
           }}
           style={{
             width: 42,
@@ -380,6 +422,7 @@ export function TokenAnimator({
             onClick={() => {
               setPlaying(false);
               setT(range[0]);
+              report(range[0]);
             }}
           >
             <PiArrowCounterClockwise />
@@ -410,6 +453,7 @@ export function TokenAnimator({
           onPointerMove={(e) => {
             if (e.buttons === 1) scrubTo(e.clientX, e.currentTarget);
           }}
+          onPointerUp={(e) => report(scrubTo(e.clientX, e.currentTarget))}
         >
           <svg
             viewBox="0 0 1000 40"
@@ -457,7 +501,13 @@ export function TokenAnimator({
             </Text>
           </Flex>
         </div>
-        <OptionMenu label="Speed" value={speed} options={SPEEDS} onChange={setSpeed} />
+        <OptionMenu
+          label="Speed"
+          value={speed}
+          options={SPEEDS}
+          onChange={setSpeed}
+          readOnly={speedReadOnly}
+        />
         {nodes && Object.keys(nodes).length > 0 && (
           <OptionMenu label="Firings" value={marks} options={MARKS} onChange={setMarks} />
         )}

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { useViewSetting } from "../viewer/view-state";
+import type { ControlsProps } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
 import type { PlotParams } from "react-plotly.js";
 import { ThemedPlot as Plot, usePlotColors } from "./themed-plot";
 import { fmtInt, Metric, MetricRow, type Option, OptionMenu, Toolbar } from "../kit";
@@ -7,8 +8,10 @@ import { useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
 
 // Local view-model mirroring the generated @r4pm/client type.
 export interface AggregatedEventTimestamps {
+  /** Events per activity, by period start (ms, as a string key). */
   events_per_timestamp: Record<string, Record<string, number>>;
-  activities: string[];
+  /** The activities to stack. Default: every activity of `events_per_timestamp`. */
+  activities?: string[];
 }
 
 function sum(values: (number | undefined)[]): number {
@@ -22,11 +25,29 @@ const MODES: Option<Mode>[] = [
 ];
 const COLORS = { bar: "--accent-9" } as const;
 
-/** Histogram of events over time, aggregated or stacked per activity. */
-export function EventsPerTimeChart(props: ViewerProps<AggregatedEventTimestamps>) {
+/** The bar mode of the events per time chart. Also its view-state keys. */
+export interface EventsPerTimeControls {
+  /** Stacked per activity, or one bar per period. Default "per-activity". */
+  mode: "per-activity" | "aggregated";
+}
+
+export const DEFAULT_EVENTS_PER_TIME_CONTROLS: EventsPerTimeControls = { mode: "per-activity" };
+
+/** Props of {@link EventsPerTimeChart}. View-state key: `mode`. One `ViewStateProvider` serves one
+ *  view. */
+export interface EventsPerTimeChartProps
+  extends ViewerProps<AggregatedEventTimestamps>,
+    ControlsProps<EventsPerTimeControls> {}
+
+/** Histogram of events over time, aggregated or stacked per activity.
+ *  Honors: colorOf. */
+export function EventsPerTimeChart(props: EventsPerTimeChartProps) {
   const { data } = props;
   const { colorOf } = useViewerConfig(props);
-  const [mode, setMode] = useViewSetting<Mode>("mode", "per-activity");
+  const [controls, set] = useControls(DEFAULT_EVENTS_PER_TIME_CONTROLS, props);
+  const { mode } = controls;
+  const fixed = isFixedControl(props.controls, props.onControlsChange, "mode");
+  const setMode = (mode: Mode) => set({ mode });
   const colors = usePlotColors(COLORS);
 
   const sortedTimestamps = useMemo(() => {
@@ -36,7 +57,9 @@ export function EventsPerTimeChart(props: ViewerProps<AggregatedEventTimestamps>
   }, [data]);
 
   const sortedActs = useMemo(() => {
-    const acts = [...data.activities];
+    const acts = data.activities
+      ? [...data.activities]
+      : [...new Set(Object.values(data.events_per_timestamp).flatMap((c) => Object.keys(c)))];
     acts.sort((a, b) => b.localeCompare(a));
     return acts;
   }, [data]);
@@ -71,7 +94,7 @@ export function EventsPerTimeChart(props: ViewerProps<AggregatedEventTimestamps>
     <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", minHeight: 200 }}>
       <div data-export-ignore>
         <Toolbar>
-          <OptionMenu label="Show" value={mode} options={MODES} onChange={setMode} />
+          <OptionMenu label="Show" value={mode} options={MODES} onChange={setMode} readOnly={fixed} />
         </Toolbar>
       </div>
       <div style={{ padding: "14px 16px 0" }}>

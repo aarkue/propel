@@ -5,10 +5,14 @@ import { makeColorResolver, makeFormat, registerColorKey, usePreferences } from 
 import { ViewerConfigProvider, type ViewerAction } from "@r4pm/components";
 import { vizTransport } from "../backends";
 
-/** Propel-provided right-click actions, available on any viewer element. */
+/** Elements that have a name and a color in the preferences. */
+const NAMED_SCOPES = ["activity", "objectType"];
+
+/** Propel-provided right-click actions on named elements. */
 const APP_ACTIONS: ViewerAction[] = [
   {
     id: "copy-name",
+    scope: NAMED_SCOPES,
     label: "Copy name",
     run: (t) => {
       navigator.clipboard?.writeText(t.key);
@@ -17,6 +21,7 @@ const APP_ACTIONS: ViewerAction[] = [
   },
   {
     id: "set-color",
+    scope: NAMED_SCOPES,
     label: "Set color…",
     run: (t) => {
       const input = document.createElement("input");
@@ -30,6 +35,7 @@ const APP_ACTIONS: ViewerAction[] = [
   },
   {
     id: "reset-color",
+    scope: NAMED_SCOPES,
     label: "Reset color",
     run: (t) => usePreferences.getState().clearColor(t.scope, t.key),
   },

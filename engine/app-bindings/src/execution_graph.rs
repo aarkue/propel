@@ -1,5 +1,5 @@
 //! One process execution of an OCEL as a graph: the events around a leading object, ordered by each
-//! related object's lifecycle and laid out left to right.
+//! related object's lifecycle. The viewer lays it out.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
@@ -10,11 +10,6 @@ use process_mining::core::event_data::object_centric::linked_ocel::slim_linked_o
 use process_mining::core::event_data::object_centric::linked_ocel::{
     LinkedOCELAccess, SlimLinkedOCEL,
 };
-use process_mining::visualization::engine::layout_graph;
-use process_mining::visualization::graphlay::{
-    Direction, Edge, Graph, Layout, Node, NodeId, Preset, Shape, Size,
-};
-use process_mining::visualization::LayoutSettings;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -48,21 +43,20 @@ pub struct ExecutionObject {
 pub struct ExecutionGraph {
     pub root: ExecutionObject,
     pub objects: Vec<ExecutionObject>,
-    /// Sorted by time; `layout.nodes[i]` is the place of `events[i]`
+    /// Sorted by time
     pub events: Vec<ExecutionEvent>,
-    /// `layout.edges[i]` is the route of `edges[i]`
+    /// `from` and `to` index `events`
     pub edges: Vec<ExecutionEdge>,
     /// More objects were reachable than `max_objects` allows
     pub truncated: bool,
     /// The events of all objects in the graph, also those beyond `max_events`
     pub total_events: usize,
-    pub layout: Layout,
 }
 
 /// The objects within `depth` hops of `object_id` (through shared events and O2O relations, at most
 /// `max_objects`, default 60), their events (at most `max_events`, default 200, those of the nearest
 /// objects first), and the
-/// directly-follows edges of each object's lifecycle among those events, laid out. Objects of
+/// directly-follows edges of each object's lifecycle among those events. Objects of
 /// `exclude_types` (e.g., long-lived master data such as products, which would connect everything)
 /// are left out.
 #[register_binding(stringify_error)]
@@ -172,36 +166,6 @@ pub fn get_execution_graph(
         })
         .collect();
 
-    let graph = Graph {
-        nodes: events
-            .iter()
-            .map(|e| Node {
-                size: Size {
-                    width: (7.0 * e.activity.chars().count() as f64 + 32.0).clamp(96.0, 240.0),
-                    height: 44.0,
-                },
-                shape: Shape::Box,
-                ..Node::default()
-            })
-            .collect(),
-        edges: edges
-            .iter()
-            .map(|e| Edge {
-                weight: e.objects.len() as f64,
-                ..Edge::new(NodeId(e.from as u32), NodeId(e.to as u32))
-            })
-            .collect(),
-    };
-    let request = LayoutSettings::default()
-        .layered(
-            graph,
-            Preset::Layered,
-            Some(Direction::LeftRight),
-            serde_json::Value::Null,
-        )
-        .map_err(|e| e.to_string())?;
-    let layout = layout_graph(&request).map_err(|e| e.to_string())?;
-
     let object = |o: &ObjectIndex| ExecutionObject {
         id: ocel.get_ob_id(o).to_string(),
         object_type: ocel.get_ob_type_of(o).to_string(),
@@ -214,7 +178,6 @@ pub fn get_execution_graph(
         edges,
         truncated,
         total_events,
-        layout,
     })
 }
 
@@ -273,8 +236,6 @@ mod tests {
         assert_eq!(pairs, vec![(0, 1), (0, 2), (0, 3), (1, 3), (2, 3)]);
         let order_edge = g.edges.iter().find(|e| (e.from, e.to) == (0, 3)).unwrap();
         assert_eq!(order_edge.object_types, vec!["order"]);
-        assert_eq!(g.layout.nodes.len(), 4);
-        assert_eq!(g.layout.edges.len(), 5);
         assert!(get_execution_graph(&ocel, "nope".into(), None, None, None, None).is_err());
         let orders_only = get_execution_graph(
             &ocel,

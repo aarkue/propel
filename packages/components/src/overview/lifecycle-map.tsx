@@ -49,6 +49,7 @@ export type LifecycleMapViewProps = ViewerProps<LifecycleMap>;
  * Per object type, where its activities fall in an object's life: each activity sits at the median
  * time from the object's first event, its bar spans the middle half, and its size is the share of
  * objects that reach it.
+ * Honors: colorOf, format.duration.
  */
 export function LifecycleMapView({ data, colorOf, format }: LifecycleMapViewProps) {
   const cfg = useViewerConfig({ colorOf, format });

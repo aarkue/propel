@@ -1,0 +1,182 @@
+import { Meta } from "@storybook/addon-docs/blocks";
+
+<Meta title="Getting Started/Controls" tags={["dev"]} />
+
+# Controls
+
+The settings a user can change in a view, e.g., its direction or which elements it hides, form one
+typed object, the view's controls. Every view with settings exports this type and its defaults,
+e.g., `DfgControls` and `DEFAULT_DFG_CONTROLS`. All views are listed in the [reference](#reference)
+at the end of this page. The examples on this page work the same for every view.
+
+## Using controls
+
+A view can be used in four ways, depending on which settings the host wants to set or observe.
+
+| Use | Props | The user can change the setting |
+| --- | --- | --- |
+| The view keeps its settings | none | yes |
+| Start values | `defaultControls` | yes |
+| Fixed values | `controls` | no |
+| Controlled values | `controls` and `onControlsChange` | yes, through the host |
+
+```tsx
+import { DFGViewer, DEFAULT_DFG_CONTROLS, type DfgControls } from "@r4pm/components";
+
+// The view keeps its settings.
+<DFGViewer data={dfg} />
+
+// Start top-down; the user can switch.
+<DFGViewer data={dfg} defaultControls={{ direction: "TB" }} />
+
+// Always left-to-right; the direction switch is shown read-only.
+<DFGViewer data={dfg} controls={{ direction: "LR" }} />
+
+// The host holds every setting.
+const [controls, setControls] = useState<DfgControls>(DEFAULT_DFG_CONTROLS);
+<DFGViewer data={dfg} controls={controls} onControlsChange={setControls} />
+```
+
+`controls` and `defaultControls` are partial, so a host can set single fields and leave the others
+to the view. For example, `controls={{ direction: "LR" }}` fixes the direction and leaves the edge
+slider and metric to the user. `onControlsChange` always receives the full object, including the
+fields the host did not set. `defaultControls` is read on the first render only, like
+`defaultValue` on an input.
+
+## Saving the settings
+
+To keep the settings of a view across sessions, wrap it in a `ViewStateProvider`. The view writes
+every setting the host does not fix to the view state, under the field names of its controls type.
+As such, the saved state is a partial controls object, which can be stored as JSON.
+
+```tsx
+import { ViewStateProvider, type OcDeclareControls } from "@r4pm/components";
+
+<ViewStateProvider<OcDeclareControls> viewState={saved} onViewStateChange={setSaved}>
+  <OCDeclareViz value={model} />
+</ViewStateProvider>
+```
+
+Each view needs its own provider, as the keys are not namespaced. Two views in one provider share
+fields such as `direction`.
+
+If a setting has several sources, the value in `controls` is used first, then the one in the view
+state, then the one in `defaultControls`, and lastly the default of the view. Some settings are not saved, e.g., the playback time of the
+animations or the marking of the simulators. After a reload, they start from their default. They can
+still be set through `controls`.
+
+## Engine parameters
+
+Some settings are parameters of an engine call, e.g., the object and depth of
+`ExecutionGraphView`. Such a view takes either `data` or `load(controls, signal)`. With `load`, the
+view fetches its data on mount and whenever an engine parameter changes. It cancels the previous
+request and shows loading, errors and a retry button.
+
+```tsx
+const load = useCallback(
+  (c: ExecutionGraphControls, signal: AbortSignal) => api.executionGraph(c, { signal }),
+  [api],
+);
+<ExecutionGraphView load={load} objectTypeOptions={types} />
+```
+
+`load` has to keep its identity (`useCallback`), as every new function fetches again. With `data`
+and no `onControlsChange`, the parameter menus show the current values as plain text, since the
+view cannot fetch new data itself.
+
+## Hiding parts of a view
+
+`settings={false}` hides the settings card of `DFGViewer`, `OCDFGViewer`, `DfgDiffViewer`,
+`OCDeclareViewer` and `OCDeclareViz`. Similarly, `legend={false}` hides the legend of
+`DfgDiffViewer` and `ObjectCentricPetriNetViewer`, and `panel={false}` hides the side panel of
+`AlignmentNetViewer`. The settings of a hidden card can still be set through `controls`. The editors
+take `views` and the workbenches `modes` to limit what they offer.
+
+```tsx
+<OCDeclareViz value={model} settings={false} controls={{ direction: "TB", textLabels: true }} />
+```
+
+Toolbars render into the element of `ToolbarHostContext` when a host provides one, e.g., a panel
+header.
+
+## Example: the DFG edge slider
+
+The edge slider of `DFGViewer` and `OCDFGViewer` sets how many arcs are shown. Which arcs these are
+depends on `arcFilter`, which is applied per object type:
+
+- `"connected"` (default): the most frequent arcs, plus the arcs that put every shown activity on a
+  path from the start to the end (`connectedArcs`).
+- `"top"`: only the most frequent arcs. An activity can then be shown without any arc to or from it.
+- `"all"`: every arc, without a slider.
+- An `ArcFilter` function `(arcs, n, activityCounts) => arcs`, e.g., built on `topArcs`.
+
+The slider skips values at which the shown graph does not change. Input without counts (activity
+names only, see `normalizeDfg`) shows every arc and no slider.
+
+## Your own views
+
+`useControls` gives a host view the same behavior. It takes the defaults and the view's props, and
+returns the current settings and a function to change them.
+
+```tsx
+import { useControls, type ControlsProps } from "@r4pm/components";
+
+interface MyControls { binSize: number; stacked: boolean }
+const DEFAULT_MY_CONTROLS: MyControls = { binSize: 10, stacked: false };
+
+function MyChart(props: ControlsProps<MyControls> & { data: number[] }) {
+  const [controls, set] = useControls(DEFAULT_MY_CONTROLS, props);
+  return <Chart data={props.data} binSize={controls.binSize} onBinSizeChange={(binSize) => set({ binSize })} />;
+}
+```
+
+`isFixedControl(props.controls, props.onControlsChange, key)` tells whether a field is fixed, i.e.,
+should be shown read-only.
+
+## Reference
+
+Generated from the source. Fields marked "(not saved)" are not stored by a `ViewStateProvider`.
+
+{/* @generated:controls-table */}
+
+| View | Controls | Fields |
+| --- | --- | --- |
+| `ActivityChart` | `ActivityChartControls` | `chartType`, `groupOther` |
+| `AlignmentNetViewer` | `AlignmentNetControls` | `mode`, `variant` |
+| `CaseDurationChart` | `CaseDurationControls` | `mode`, `scale` |
+| `DfgDiffViewer` | `DfgDiffControls` | `direction`, `edgeSlider` |
+| `DFGViewer` | `DfgControls` | `direction`, `edgeSlider`, `metric` |
+| `DottedChart` | `DottedChartControls` | `x`, `y`, `color`, `caseOrder`, `direction`, `rowLabels`, `autoDotSize`, `autoDotScale`, `markerSize`, `markerOpacity`, `hoverEnabled` |
+| `EventLogEditor` | `EventLogEditorControls` | `view` |
+| `EventsPerTimeChart` | `EventsPerTimeControls` | `mode` |
+| `ExecutionGraphView` | `ExecutionGraphControls` | `objectType`, `objectId`, `depth`, `included` |
+| `LogVariants` | `LogVariantsControls` | `selected`, `search` |
+| `ObjectCentricPetriNetSimulator` | `ObjectCentricPetriNetSimulatorControls` | `marking` (not saved), `trace` (not saved) |
+| `ObjectCentricPetriNetWorkbench` | `ObjectCentricPetriNetWorkbenchControls` | `mode`, `marking` (not saved), `trace` (not saved) |
+| `ObjectLifelinesView` | `ObjectLifelinesControls` | `objectType`, `window` |
+| `OCDeclareViewer` | `OcDeclareControls` | `direction`, `textLabels`, `hiddenArcTypes`, `hiddenObjectTypes`, `hiddenActivities` |
+| `OCDeclareViz` | `OcDeclareControls` | `direction`, `textLabels`, `hiddenArcTypes`, `hiddenObjectTypes`, `hiddenActivities` |
+| `OCDFGViewer` | `OcDfgControls` | `direction`, `edgeSlider`, `metric`, `selectedTypes` |
+| `OCELCountInfo` | `OCELCountInfoControls` | `selected`, `attribute` |
+| `OcelEditor` | `OcelEditorControls` | `view` |
+| `OcelTypeGraphViewer` | `OcelTypeGraphControls` | `types`, `relations` |
+| `OcpnAnimation` | `OcpnAnimationControls` | `speed`, `time` (not saved), `tab` |
+| `PathSchemaSelectors` | `PathSchemaControls` | `source`, `target`, `maxLength` |
+| `PathSchemasView` | `PathSchemaControls` | `source`, `target`, `maxLength` |
+| `PerformanceSpectrumView` | `PerformanceSpectrumControls` | `path` |
+| `PetriNetAnimation` | `PetriNetAnimationControls` | `speed`, `time` (not saved) |
+| `PetriNetSimulator` | `PetriNetSimulatorControls` | `marking` (not saved), `traces` (not saved) |
+| `PetriNetWorkbench` | `PetriNetWorkbenchControls` | `mode`, `forcedFiring`, `marking` (not saved), `traces` (not saved) |
+| `PrefixTreeView` | `PrefixTreeControls` | `minShare`, `colorBy`, `root` |
+| `ProcessMapAnimation` | `ProcessMapAnimationControls` | `speed`, `time` (not saved), `edgeSlider`, `direction`, `shownTypes` |
+| `ProcessTreeWorkbench` | `ProcessTreeWorkbenchControls` | `mode` |
+| `ReflowView` | `ReflowControls` | `theta`, `search`, `expand`, `flow`, `selected` |
+| `VariantTimeProfileChart` | `VariantTimeProfileControls` | `variant`, `variantSort`, `case`, `caseSort`, `hiddenSeries`, `distShape`, `gapAnchor` |
+| `ViolationExplorer` | `ViolationExplorerControls` | `show`, `laneWindow` |
+| `WorkloadCalendar` | `WorkloadControls` | `groupBy`, `timeZone`, `group` |
+
+{/* @end */}
+
+## See also
+
+- [Viewer Configuration](?path=/docs/getting-started-viewer-configuration--docs): the shared configuration of all viewers.

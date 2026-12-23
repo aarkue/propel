@@ -27,5 +27,5 @@ export default meta;
 
 export const Default: StoryObj = {
   name: "Attributes over time",
-  render: () => <ObjectAttributeChangesChart data={sample} objectID="order-1001" />,
+  render: () => <ObjectAttributeChangesChart data={sample} objectId="order-1001" />,
 };

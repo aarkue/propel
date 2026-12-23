@@ -1,3 +1,6 @@
+import type { ControlsProps } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import { ReadOnlyValue } from "../kit";
 import { type ReactNode, useState } from "react";
 import { Badge, Button, Combobox, IconButton, Popover, Select, Text, TextField } from "@r4pm/components/ui";
 import {
@@ -26,10 +29,26 @@ import {
   reorderObjects,
 } from "./ocel-model";
 
-export interface OcelEditorProps {
+export type OcelEditorView = "builder" | "table";
+
+/** The shown view of the OcelEditor. Also its view-state key. */
+export interface OcelEditorControls {
+  /** The combobox builder, or the flat grids. Default "builder". */
+  view: OcelEditorView;
+}
+
+export const DEFAULT_OCEL_EDITOR_CONTROLS: OcelEditorControls = { view: "builder" };
+
+const ALL_VIEWS: OcelEditorView[] = ["builder", "table"];
+
+/** Props of {@link OcelEditor}. View-state key: `view`. One `ViewStateProvider` serves one view. */
+export interface OcelEditorProps extends ControlsProps<OcelEditorControls> {
   model: OcelModel;
   onChange: (model: OcelModel) => void;
-  actions?: ReactNode;
+  /** Extra UI at the end of the toolbar, e.g., Save or Import buttons. */
+  toolbarEnd?: ReactNode;
+  /** The views offered, in order; the switch is hidden with one. Default both. */
+  views?: OcelEditorView[];
 }
 
 function unionAttrs(types: OcelTypeDef[]): AttrColumn[] {
@@ -399,10 +418,24 @@ function Empty({ children }: { children: ReactNode }) {
 
 /** Controlled, backend-free OCEL authoring surface. Combobox-driven builder by default (pick or
  *  create event/object types and objects, color-coded); an opt-in table view has the flat grids. */
-export function OcelEditor({ model, onChange, actions }: OcelEditorProps) {
+export function OcelEditor({
+  model,
+  onChange,
+  toolbarEnd,
+  views = ALL_VIEWS,
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
+}: OcelEditorProps) {
   const activityColor = useColorOf("activity");
   const objectTypeColor = useColorOf("objectType");
-  const [view, setView] = useState<"builder" | "table">("builder");
+  const [controls, set] = useControls(DEFAULT_OCEL_EDITOR_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const view = views.includes(controls.view) ? controls.view : (views[0] ?? "builder");
+  const setView = (view: OcelEditorView) => set({ view });
   const [autoOpenEvent, setAutoOpenEvent] = useState<string | null>(null);
   const [eventDrag, setEventDrag] = useState<number | null>(null);
   const [objectDrag, setObjectDrag] = useState<number | null>(null);
@@ -472,22 +505,34 @@ export function OcelEditor({ model, onChange, actions }: OcelEditorProps) {
           borderBottom: "1px solid var(--gray-5)",
         }}
       >
-        <Button
-          size="1"
-          variant={view === "builder" ? "solid" : "soft"}
-          color="gray"
-          onClick={() => setView("builder")}
-        >
-          <PiCube size={13} /> Builder
-        </Button>
-        <Button
-          size="1"
-          variant={view === "table" ? "solid" : "soft"}
-          color="gray"
-          onClick={() => setView("table")}
-        >
-          <PiTable size={13} /> Table
-        </Button>
+        {views.length > 1 && isFixedControl(controlled, onControlsChange, "view") && (
+          <ReadOnlyValue label="View" value={view === "builder" ? "Builder" : "Table"} />
+        )}
+        {views.length > 1 &&
+          !isFixedControl(controlled, onControlsChange, "view") &&
+          views.map((v) =>
+            v === "builder" ? (
+              <Button
+                key={v}
+                size="1"
+                variant={view === "builder" ? "solid" : "soft"}
+                color="gray"
+                onClick={() => setView("builder")}
+              >
+                <PiCube size={13} /> Builder
+              </Button>
+            ) : (
+              <Button
+                key={v}
+                size="1"
+                variant={view === "table" ? "solid" : "soft"}
+                color="gray"
+                onClick={() => setView("table")}
+              >
+                <PiTable size={13} /> Table
+              </Button>
+            ),
+          )}
         <Popover.Root>
           <Popover.Trigger>
             <Button size="1" variant="ghost" color="gray">
@@ -516,7 +561,7 @@ export function OcelEditor({ model, onChange, actions }: OcelEditorProps) {
           {model.events.length} events · {model.objects.length} objects
         </Text>
         <div style={{ flex: 1 }} />
-        {actions}
+        {toolbarEnd}
       </div>
 
       {view === "builder" ? (

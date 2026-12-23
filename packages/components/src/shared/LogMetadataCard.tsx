@@ -22,10 +22,14 @@ export interface LogGlobals {
   global_event_attrs: Record<string, string>;
 }
 
+export interface LogMetadataCardProps {
+  globals?: LogGlobals;
+}
+
 /** Collapsible "log at a glance" card: attributes, extensions, classifiers, and global
  *  trace/event attributes from an event log's globals. Renders nothing when `globals` is
  *  absent or carries no metadata. Backend-free: pass a `LogGlobals` from the engine. */
-export function LogMetadataCard({ globals }: { globals?: LogGlobals }) {
+export function LogMetadataCard({ globals }: LogMetadataCardProps) {
   const [open, setOpen] = useState(false);
   if (!globals) return null;
 

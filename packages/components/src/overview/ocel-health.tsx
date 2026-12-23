@@ -23,13 +23,19 @@ export interface HealthFinding {
   category: string;
   description: string;
   severity: HealthSeverity;
+  /** How many items the check flagged; 0 means the check passed. */
   count: number;
-  examples: string[];
-  fixes: HealthFix[];
+  /** Some of the flagged items, shown with "and N more" when fewer than `count`. Default: none. */
+  examples?: string[];
+  /** Ways to repair the finding. Default: none. */
+  fixes?: HealthFix[];
 }
 
+/** Data-quality report of an OCEL, or of an event log (then `num_objects` counts cases; see
+ *  `OcelHealthViewProps.unit`). */
 export interface OcelHealth {
   num_events: number;
+  /** Objects of an OCEL, or what `unit` names (e.g., cases of an event log). */
   num_objects: number;
   findings: HealthFinding[];
 }
@@ -47,14 +53,14 @@ const LEAVE = "";
 const recommendedFixes = (findings: HealthFinding[]): ChosenFixes =>
   Object.fromEntries(
     findings.flatMap((f) => {
-      const fix = f.fixes.find((x) => x.recommended);
+      const fix = (f.fixes ?? []).find((x) => x.recommended);
       return fix ? [[f.check, fix.id]] : [];
     }),
   );
 
 /** The repairs of the chosen fixes, in the order of the findings. */
 export function chosenRepairs(findings: HealthFinding[], chosen: ChosenFixes): unknown[] {
-  return findings.flatMap((f) => f.fixes.find((x) => x.id === chosen[f.check])?.repairs ?? []);
+  return findings.flatMap((f) => (f.fixes ?? []).find((x) => x.id === chosen[f.check])?.repairs ?? []);
 }
 
 function FixPicker({
@@ -68,13 +74,13 @@ function FixPicker({
 }) {
   const options: Option<string>[] = [
     { value: LEAVE, label: "Leave as is", description: "No change for this finding" },
-    ...f.fixes.map((x) => ({
+    ...(f.fixes ?? []).map((x) => ({
       value: x.id,
       label: x.recommended ? `${x.label} (recommended)` : x.label,
       description: x.description,
     })),
   ];
-  const picked = f.fixes.find((x) => x.id === value);
+  const picked = (f.fixes ?? []).find((x) => x.id === value);
   return (
     <Flex direction="column" align="start" gap="1" mt="2">
       <OptionMenu label="Fix" value={picked ? value : LEAVE} options={options} onChange={onChange} />
@@ -99,6 +105,7 @@ function FindingCard({
   fix?: ReactNode;
 }) {
   const s = SEVERITY[f.severity];
+  const examples = f.examples ?? [];
   return (
     <div
       style={{
@@ -137,12 +144,12 @@ function FindingCard({
         <Text size="2" color="gray" style={{ maxWidth: 720 }}>
           {f.description}
         </Text>
-        {f.examples.length > 0 && (
+        {examples.length > 0 && (
           <Flex gap="1" wrap="wrap" mt="1" align="center">
             <Text size="1" color="gray" mr="1">
               For example
             </Text>
-            {f.examples.map((e) => (
+            {examples.map((e) => (
               <span
                 key={e}
                 style={{
@@ -162,9 +169,9 @@ function FindingCard({
                 {e}
               </span>
             ))}
-            {f.count > f.examples.length && (
+            {f.count > examples.length && (
               <Text size="1" color="gray">
-                and {fmtInt(f.count - f.examples.length)} more
+                and {fmtInt(f.count - examples.length)} more
               </Text>
             )}
           </Flex>
@@ -198,8 +205,8 @@ function FixBar({
   onRepair: (repairs: unknown[]) => Promise<unknown> | undefined;
 }) {
   const [busy, setBusy] = useState(false);
-  const fixable = findings.filter((f) => f.fixes.length > 0).length;
-  const picked = findings.filter((f) => f.fixes.some((x) => x.id === chosen[f.check])).length;
+  const fixable = findings.filter((f) => (f.fixes ?? []).length > 0).length;
+  const picked = findings.filter((f) => (f.fixes ?? []).some((x) => x.id === chosen[f.check])).length;
   const recommended = recommendedFixes(findings);
   const same = (a: ChosenFixes, b: ChosenFixes) =>
     Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v);
@@ -256,7 +263,8 @@ export interface OcelHealthViewProps extends ViewerProps<OcelHealth> {
 
 /** Data-quality findings of an OCEL (or event log): one card per finding, passed checks last. With
  *  `onRepair`, each finding offers its fixes, and the picked ones are handed over as repairs.
- *  `num_objects` counts what `unit` names, e.g., cases for an event log. */
+ *  `num_objects` counts what `unit` names, e.g., cases for an event log.
+ *  Honors: none of the ViewerConfig fields. */
 export function OcelHealthView({
   data,
   subject = "OCEL",
@@ -272,7 +280,7 @@ export function OcelHealthView({
   const passed = data.findings.filter((f) => f.count === 0);
   const warnings = failed.filter((f) => f.severity === "warning").length;
   const items = data.num_events + data.num_objects;
-  const fixable = !!onRepair && failed.some((f) => f.fixes.length > 0);
+  const fixable = !!onRepair && failed.some((f) => (f.fixes ?? []).length > 0);
   const unitLabel = unit ? unit[0].toUpperCase() + unit.slice(1) : "Items";
 
   return (
@@ -323,7 +331,7 @@ export function OcelHealthView({
                     f={f}
                     {...(totalOf?.(f) ?? { total: items, noun: "items" })}
                     fix={
-                      onRepair && f.fixes.length > 0 ? (
+                      onRepair && (f.fixes ?? []).length > 0 ? (
                         <FixPicker
                           f={f}
                           value={chosen[f.check] ?? LEAVE}

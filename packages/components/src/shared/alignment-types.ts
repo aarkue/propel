@@ -79,6 +79,34 @@ export interface LogAlignments {
   net: PetriNet;
   variant_alignments: VariantAlignmentResult[];
   fitness?: FitnessResult | null;
-  aggregated: AlignmentAggregate;
+  /** Moves per transition and log moves per activity over all variants. Default: derived from
+   *  `variant_alignments` (see {@link aggregateAlignments}). */
+  aggregated?: AlignmentAggregate | null;
   precision?: PrecisionSummary | null;
+}
+
+/** The moves of all variant alignments, weighted by each variant's frequency: sync and model moves
+ *  per transition id, log moves per activity, and the total number of traces. Failed alignments
+ *  count only towards `total_traces`. */
+export function aggregateAlignments(variants: VariantAlignmentResult[]): AlignmentAggregate {
+  const transition_stats: Record<string, TransitionFireStats> = {};
+  const log_move_counts: Record<string, number> = {};
+  let total_traces = 0;
+  const stats = (t: string) => {
+    transition_stats[t] ??= { sync_fires: 0, model_fires: 0 };
+    return transition_stats[t];
+  };
+  for (const va of variants) {
+    total_traces += va.frequency;
+    if (!("Ok" in va.result)) continue;
+    for (const move of va.result.Ok.moves) {
+      if ("SyncMove" in move) stats(move.SyncMove.transition).sync_fires += va.frequency;
+      else if ("ModelMove" in move) stats(move.ModelMove.transition).model_fires += va.frequency;
+      else {
+        const act = va.activities[move.LogMove.trace_event_index];
+        if (act !== undefined) log_move_counts[act] = (log_move_counts[act] ?? 0) + va.frequency;
+      }
+    }
+  }
+  return { transition_stats, log_move_counts, total_traces };
 }

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import "@r4pm/components/styles.css";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   DEFAULT_EXECUTION_GRAPH_CONTROLS,
   type ExecutionEdge,
@@ -8,12 +8,8 @@ import {
   type ExecutionGraphControls,
   ExecutionGraphView,
   type ExecutionObject,
-  type Layout,
-  LoadingState,
-  layoutGraph,
   type Option,
 } from "@r4pm/components";
-import { wasmViz } from "@r4pm/components/viz/wasm";
 
 const meta = {
   title: "Viewers/Execution Graph",
@@ -195,36 +191,10 @@ function execution(
   };
 }
 
-/** Lays the events out left to right with rust4pm's layered layout, one box per event. */
-function useExecutionGraph(
-  rootType: string,
-  rootId: string,
-  depth: number,
-  maxObjects = 60,
-): ExecutionGraph | null {
+/** The execution around a start object; the view lays it out itself. */
+function useExecutionGraph(rootType: string, rootId: string, depth: number, maxObjects = 60): ExecutionGraph {
   const exclude = useMemo(() => LONG_LIVED.filter((t) => t !== rootType), [rootType]);
-  const graph = useMemo(
-    () => execution(rootId, depth, maxObjects, exclude),
-    [rootId, depth, maxObjects, exclude],
-  );
-  const [laid, setLaid] = useState<{ graph: typeof graph; layout: Layout } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    layoutGraph(wasmViz, {
-      graph: {
-        nodes: graph.events.map((e) => ({
-          size: { width: Math.min(240, Math.max(96, 7 * e.activity.length + 32)), height: 44 },
-          shape: "box",
-        })),
-        edges: graph.edges.map((e) => ({ source: e.from, target: e.to, weight: e.objects.length })),
-      },
-      preset: "layered",
-    }).then((layout) => alive && setLaid({ graph, layout }));
-    return () => {
-      alive = false;
-    };
-  }, [graph]);
-  return laid?.graph === graph ? { ...graph, layout: laid.layout } : null;
+  return useMemo(() => execution(rootId, depth, maxObjects, exclude), [rootId, depth, maxObjects, exclude]);
 }
 
 const countBy = (type: string) => {
@@ -252,7 +222,6 @@ function ExecutionGraphDemo({
   const candidates = useMemo(() => countBy(type), [type]);
   const objectId = controls.objectId ?? candidates[0][0];
   const data = useExecutionGraph(type, objectId, controls.depth, maxObjects);
-  if (!data) return <LoadingState label="laying out the execution" />;
   return (
     <ExecutionGraphView
       data={data}
@@ -280,14 +249,19 @@ export const Default: StoryObj = {
 /** Led by one package: the items it bundles come from several orders. */
 export const PackageLed: StoryObj = {
   name: "Led by a package",
-  render: () => <ExecutionGraphDemo initial={{ objectType: "packages", objectId: null, depth: 2 }} />,
+  render: () => (
+    <ExecutionGraphDemo initial={{ ...DEFAULT_EXECUTION_GRAPH_CONTROLS, objectType: "packages" }} />
+  ),
 };
 
 /** Three hops reach more objects than the limit, so the graph is cut and says so. */
 export const Truncated: StoryObj = {
   name: "Object limit reached",
   render: () => (
-    <ExecutionGraphDemo initial={{ objectType: "orders", objectId: "o-990012", depth: 3 }} maxObjects={20} />
+    <ExecutionGraphDemo
+      initial={{ ...DEFAULT_EXECUTION_GRAPH_CONTROLS, objectType: "orders", objectId: "o-990012", depth: 3 }}
+      maxObjects={20}
+    />
   ),
 };
 
@@ -303,14 +277,6 @@ export const NoEvents: StoryObj = {
       edges: [],
       truncated: false,
       total_events: 0,
-      layout: {
-        bounds: { min: { x: 0, y: 0 }, max: { x: 0, y: 0 } },
-        nodes: [],
-        edges: [],
-        layer_count: 0,
-        reversed: [],
-        stats: { dummy_count: 0 },
-      },
     };
     return (
       <ExecutionGraphView
@@ -319,5 +285,43 @@ export const NoEvents: StoryObj = {
         objectOptions={[{ value: root.id, label: root.id, description: "0 events" }]}
       />
     );
+  },
+};
+
+const delay = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(t);
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+  });
+
+async function loadExecution(c: ExecutionGraphControls, signal: AbortSignal): Promise<ExecutionGraph> {
+  await delay(500, signal);
+  const type = c.objectType ?? "orders";
+  const exclude = LONG_LIVED.filter((t) => t !== type && !c.included.includes(t));
+  return execution(c.objectId ?? countBy(type)[0][0], c.depth, 60, exclude);
+}
+
+/** The view fetches the execution itself through `load`, and again on every menu change. */
+export const Loaded: StoryObj = {
+  name: "Fetched by the view",
+  render: () => (
+    <ExecutionGraphView load={loadExecution} objectTypeOptions={objectTypeOptions} longLived={LONG_LIVED} />
+  ),
+};
+
+/** Without `onControlsChange` and `load` the host owns the parameters: they show as plain text. */
+export const ReadOnly: StoryObj = {
+  name: "Read-only parameters",
+  render: () => {
+    const data = execution(
+      countBy("orders")[0][0],
+      2,
+      60,
+      LONG_LIVED.filter((t) => t !== "orders"),
+    );
+    return <ExecutionGraphView data={data} objectTypeOptions={objectTypeOptions} longLived={LONG_LIVED} />;
   },
 };

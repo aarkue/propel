@@ -48,8 +48,10 @@ export function VariantPicker({
   list,
   selected,
   onSelect,
+  disabled,
   sort,
   onSortChange,
+  sortDisabled,
   totalCases,
   numVariants,
   untimedCases,
@@ -60,8 +62,10 @@ export function VariantPicker({
   list: PagedList<VariantSummary>;
   selected: VariantSummary | null;
   onSelect: (v: VariantSummary) => void;
+  disabled?: boolean;
   sort: VariantSort;
   onSortChange: (sort: VariantSort) => void;
+  sortDisabled?: boolean;
   totalCases: number;
   numVariants: number;
   /** Cases left out because an event has no timestamp. */
@@ -75,6 +79,7 @@ export function VariantPicker({
     <SearchSelect<VariantSummary>
       aria-label="Variant"
       list={list}
+      disabled={disabled}
       getKey={getVariantKey}
       value={selected ? getVariantKey(selected) : null}
       selectedItem={selected}
@@ -91,7 +96,12 @@ export function VariantPicker({
       onStep={onStep}
       canStep={canStep}
       header={
-        <Select.Root size="1" value={sort} onValueChange={(v) => onSortChange(v as VariantSort)}>
+        <Select.Root
+          size="1"
+          value={sort}
+          onValueChange={(v) => onSortChange(v as VariantSort)}
+          disabled={sortDisabled}
+        >
           <Select.Trigger variant="soft" />
           <Select.Content>
             {(Object.keys(VARIANT_SORT_LABEL) as VariantSort[]).map((s) => (
@@ -199,8 +209,10 @@ export function CasePicker({
   numCases,
   selected,
   onSelect,
+  disabled,
   sort,
   onSortChange,
+  sortDisabled,
   fmt,
   onStep,
   canStep,
@@ -211,8 +223,10 @@ export function CasePicker({
   selected: CaseTimeCurve | null;
   /** `index` is the case's position in the current list order (-1 for no overlay). */
   onSelect: (c: CaseTimeCurve | null, index: number) => void;
+  disabled?: boolean;
   sort: CaseSort;
   onSortChange: (sort: CaseSort) => void;
+  sortDisabled?: boolean;
   fmt: (ms: number) => string;
   onStep: (delta: -1 | 1) => void;
   canStep: { prev: boolean; next: boolean };
@@ -221,6 +235,7 @@ export function CasePicker({
     <SearchSelect<CaseTimeCurve>
       aria-label="Case overlay"
       list={list}
+      disabled={disabled}
       getKey={getCaseKey}
       value={selected?.case_id ?? null}
       selectedItem={selected}
@@ -247,7 +262,12 @@ export function CasePicker({
       onStep={onStep}
       canStep={canStep}
       header={
-        <SegmentedControl.Root size="1" value={sort} onValueChange={(v) => onSortChange(v as CaseSort)}>
+        <SegmentedControl.Root
+          size="1"
+          value={sort}
+          onValueChange={(v) => onSortChange(v as CaseSort)}
+          disabled={sortDisabled}
+        >
           <SegmentedControl.Item value="LogOrder">Log order</SegmentedControl.Item>
           <SegmentedControl.Item value="FastestFirst">Fastest</SegmentedControl.Item>
           <SegmentedControl.Item value="SlowestFirst">Slowest</SegmentedControl.Item>

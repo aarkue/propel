@@ -1,5 +1,5 @@
 import { Button, Flex, Switch, Text } from "@r4pm/components/ui";
-import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useMemo } from "react";
 import { inkOn } from "../dfg/util/colors";
 import {
   fmtInt,
@@ -12,32 +12,54 @@ import {
   ToolbarDivider,
   TypeChip,
 } from "../kit";
-import { useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
+import { type EngineViewProps, LoadGate, useLoad } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import { useViewerConfig, type ViewerConfig } from "../viewer/viewer-config";
 import { type ReflowCellState, gridOrder, type ReflowCell, type ReflowSummary, viaText } from "./model";
 
 export interface ReflowControls {
+  /** Share of events a relation must hold for. Engine parameter. Default 0.95. */
   theta: number;
+  /** Engine parameter. Default "heuristic". */
   search: "heuristic" | "exact";
+  /** Also write participations a relation determines. Engine parameter. Default false. */
   expand: boolean;
-  /** An edited flow layer as (activity, object type) pairs. Absent for the search result. */
-  flow?: [string, string][] | null;
+  /** An edited flow layer as (activity, object type) pairs; null for the search result. Engine
+   *  parameter. Default null. */
+  flow: [string, string][] | null;
+  /** The inspected cell as (activity, object type). Display setting. Default null. */
+  selected: [string, string] | null;
 }
 
-export const DEFAULT_REFLOW_CONTROLS: ReflowControls = { theta: 0.95, search: "heuristic", expand: false };
+export const DEFAULT_REFLOW_CONTROLS: ReflowControls = {
+  theta: 0.95,
+  search: "heuristic",
+  expand: false,
+  flow: null,
+  selected: null,
+};
+
+const ENGINE: readonly (keyof ReflowControls)[] = ["theta", "search", "expand", "flow"];
 
 const cellKey = (activity: string, objectType: string) => `${activity}\n${objectType}`;
 
-export interface ReflowViewProps extends ViewerProps<ReflowSummary> {
-  /** Without them the toolbar shows no settings. */
-  controls?: ReflowControls;
-  onControlsChange?: (next: ReflowControls) => void;
+interface ReflowOptions {
   /** Toolbar actions at the end, e.g., making the flow log. */
   toolbarEnd?: ReactNode;
-  /** The flowing cells of the search result, as `activity\nobjectType` keys. With
-   *  `onControlsChange`, cells can be moved in and out of the flow layer, and the cells that
+  /** The flowing cells of the search result, as (activity, object type) pairs like
+   *  `controls.flow`. With `onControlsChange` or `load`, and `flow` not pinned in `controls`
+   *  without `onControlsChange`, cells can be moved in and out of the flow layer, and the cells that
    *  differ from these are marked. */
-  searchFlow?: string[];
+  searchFlow?: [string, string][];
 }
+
+/** Props of {@link ReflowView}. `theta`, `search`, `expand` and `flow` are engine parameters:
+ *  interactive with `onControlsChange` or `load` unless pinned in `controls` without
+ *  `onControlsChange`, else plain text. Selecting a cell calls
+ *  `onSelect` with scope `"reflowCell"`, key `activity + "\n" + objectType` and data
+ *  `{ activity, objectType }`. View-state keys: the fields of {@link ReflowControls}. One
+ *  `ViewStateProvider` serves one view. */
+export type ReflowViewProps = EngineViewProps<ReflowSummary, ReflowControls> & ReflowOptions;
 
 const THETAS: Option<string>[] = [
   { value: "1", label: "100%", description: "A type follows only if it does for every event" },
@@ -71,22 +93,56 @@ const STATE_TEXT: Record<ReflowCellState, string> = {
 /**
  * What Reflow found for a log: how many arcs vanish, and per activity and object type whether the
  * participations flow, follow from a flowing type, or are only involved.
+ * Honors: colorOf, onSelect (reflowCell).
  */
-export function ReflowView({
+export function ReflowView(props: ReflowViewProps) {
+  const { data, load, controls: controlled, onControlsChange, defaultControls, ...config } = props;
+  const [controls, set] = useControls(DEFAULT_REFLOW_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const state = useLoad(data, load, controls, ENGINE);
+  const editable = onControlsChange !== undefined || load !== undefined;
+  return (
+    <LoadGate state={state} label="searching the flow layer">
+      {(d) => (
+        <ReflowBody
+          {...config}
+          data={d}
+          controls={controls}
+          set={set}
+          interactive={editable}
+          fixed={(k) => isFixedControl(controlled, onControlsChange, k)}
+        />
+      )}
+    </LoadGate>
+  );
+}
+
+function ReflowBody({
   data,
   controls,
-  onControlsChange,
+  set,
+  interactive,
+  fixed,
   toolbarEnd,
   searchFlow,
-  colorOf,
-  format,
-}: ReflowViewProps) {
-  const cfg = useViewerConfig({ colorOf, format });
+  ...config
+}: ReflowOptions &
+  ViewerConfig & {
+    data: ReflowSummary;
+    controls: ReflowControls;
+    set: (patch: Partial<ReflowControls>) => void;
+    interactive: boolean;
+    fixed: (k: keyof ReflowControls) => boolean;
+  }) {
+  const cfg = useViewerConfig(config);
   const color = (t: string) => cfg.colorOf?.("objectType", t) ?? "var(--accent-9)";
   // Ordered by the search result, so an edit does not move the rows.
   const { activities, types } = useMemo(() => {
     if (!searchFlow) return gridOrder(data);
-    const flowing = new Set(searchFlow);
+    const flowing = new Set(searchFlow.map(([a, t]) => cellKey(a, t)));
     return gridOrder({
       ...data,
       cells: data.cells.map((c) => ({
@@ -96,11 +152,21 @@ export function ReflowView({
     });
   }, [data, searchFlow]);
   const byKey = useMemo(() => new Map(data.cells.map((c) => [`${c.activity}\n${c.objectType}`, c])), [data]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const selected = controls.selected ? cellKey(...controls.selected) : null;
+  const setSelected = (key: string | null) => {
+    const cell = key ? byKey.get(key) : undefined;
+    if (!key || !cell) return set({ selected: null });
+    set({ selected: [cell.activity, cell.objectType] });
+    cfg.onSelect?.({
+      scope: "reflowCell",
+      key,
+      data: { activity: cell.activity, objectType: cell.objectType },
+    });
+  };
   const sel = selected ? byKey.get(selected) : undefined;
   const s = data.stats;
-  const editable = !!(controls && onControlsChange && searchFlow);
-  const searchSet = useMemo(() => new Set(searchFlow), [searchFlow]);
+  const editable = interactive && !!searchFlow && !fixed("flow");
+  const searchSet = useMemo(() => new Set(searchFlow?.map(([a, t]) => cellKey(a, t))), [searchFlow]);
   const changed = useMemo(
     () =>
       new Set(
@@ -113,61 +179,49 @@ export function ReflowView({
     [data, searchFlow, searchSet],
   );
   const changedCount = changed.size;
-  const requested = useMemo(() => new Set(controls?.flow?.map(([a, t]) => cellKey(a, t))), [controls?.flow]);
+  const requested = useMemo(() => new Set(controls.flow?.map(([a, t]) => cellKey(a, t))), [controls.flow]);
   const setFlow = (cell: ReflowCell, on: boolean) => {
-    if (!controls || !onControlsChange) return;
     const flow = data.cells
       .filter((c) => (c === cell ? on : c.state === "flow"))
       .map((c): [string, string] => [c.activity, c.objectType]);
-    onControlsChange({ ...controls, flow });
+    set({ flow });
   };
   const saved = s.arcsRecorded > 0 ? 1 - s.arcsFlow / s.arcsRecorded : 0;
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", minHeight: 0 }}>
-      {(controls || toolbarEnd) && (
-        <Toolbar end={toolbarEnd}>
-          {controls && (
-            <>
-              <OptionMenu
-                label="Threshold"
-                value={String(controls.theta)}
-                options={THETAS}
-                onChange={(v) => onControlsChange?.({ ...controls, theta: Number(v), flow: null })}
-                disabled={!onControlsChange}
-              />
-              <OptionMenu
-                label="Search"
-                value={controls.search}
-                options={SEARCHES}
-                onChange={(search) => onControlsChange?.({ ...controls, search, flow: null })}
-                disabled={!onControlsChange}
-              />
-              <ToolbarDivider />
-              <OptionMenu
-                label="Add unrecorded"
-                value={controls.expand ? "on" : "off"}
-                options={EXPAND}
-                onChange={(v) => onControlsChange?.({ ...controls, expand: v === "on", flow: null })}
-                disabled={!onControlsChange}
-              />
-              {controls.flow && onControlsChange && (
-                <>
-                  <ToolbarDivider />
-                  <Button
-                    size="1"
-                    variant="soft"
-                    color="gray"
-                    onClick={() => onControlsChange({ ...controls, flow: null })}
-                  >
-                    Back to search result
-                  </Button>
-                </>
-              )}
-            </>
-          )}
-        </Toolbar>
-      )}
+      <Toolbar end={toolbarEnd}>
+        <OptionMenu
+          label="Threshold"
+          value={String(controls.theta)}
+          options={THETAS}
+          onChange={(v) => set({ theta: Number(v), flow: null })}
+          readOnly={!interactive || fixed("theta")}
+        />
+        <OptionMenu
+          label="Search"
+          value={controls.search}
+          options={SEARCHES}
+          onChange={(search) => set({ search, flow: null })}
+          readOnly={!interactive || fixed("search")}
+        />
+        <ToolbarDivider />
+        <OptionMenu
+          label="Add unrecorded"
+          value={controls.expand ? "on" : "off"}
+          options={EXPAND}
+          onChange={(v) => set({ expand: v === "on", flow: null })}
+          readOnly={!interactive || fixed("expand")}
+        />
+        {controls.flow && interactive && !fixed("flow") && (
+          <>
+            <ToolbarDivider />
+            <Button size="1" variant="soft" color="gray" onClick={() => set({ flow: null })}>
+              Back to search result
+            </Button>
+          </>
+        )}
+      </Toolbar>
       <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 16 }}>
         <Flex direction="column" gap="5">
           <MetricRow>
@@ -237,7 +291,7 @@ export function ReflowView({
                   color={color(sel.objectType)}
                   changed={changed.has(cellKey(sel.activity, sel.objectType))}
                   repaired={
-                    !!controls?.flow &&
+                    !!controls.flow &&
                     sel.state === "flow" &&
                     !requested.has(cellKey(sel.activity, sel.objectType))
                   }

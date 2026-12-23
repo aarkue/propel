@@ -170,6 +170,15 @@
   opacity: 0.5;
   cursor: default;
 }
+.r4pm-readonly-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 4px;
+  font-size: 13px;
+  white-space: nowrap;
+}
 
 .r4pm-segmented {
   box-sizing: border-box;

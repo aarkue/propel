@@ -73,6 +73,7 @@ export interface ModelSweepChartProps extends ViewerProps<SweepPoint[]> {
 /**
  * Fitness, precision and F-score of models discovered at each noise threshold, with model size in a
  * strip below on the same x axis. Click a threshold to select its model.
+ * Honors: none of the ViewerConfig fields.
  */
 export function ModelSweepChart({
   data: points,

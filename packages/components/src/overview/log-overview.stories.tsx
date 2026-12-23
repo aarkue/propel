@@ -145,8 +145,6 @@ const roadFines: LogOverview = {
   ],
   throughput: throughput(START, END, 40, 150_370),
   health: {
-    num_cases: 150_370,
-    num_events: 561_470,
     findings: [
       finding("duplicate_events", "Duplicate events", "Incorrect event", "warning", 512, ["A10023", "A1254"]),
       finding("tied_events", "Events at the same time", "Imprecise time", "info", 79_860, ["A1", "A100"]),
@@ -228,8 +226,6 @@ export const Untimed: StoryObj = {
         ],
         throughput: { bin_starts_ms: [], bin_width_ms: 1, started: [], finished: [], median_duration_ms: [] },
         health: {
-          num_cases: 42,
-          num_events: 171,
           findings: [
             finding("events_without_time", "Events without a timestamp", "Missing time", "warning", 171, [
               "A1",

@@ -6,8 +6,8 @@ import { leafLines } from "./helpers/leaf-lines";
 import { InsertParentButton } from "./menus";
 
 export default function LeafNode({ data, id, selected }: NodeProps<Node<LeafData>>) {
-  const { readOnly, apply, nodeOverlay, multiSelect } = useTreeEditor();
-  const ov = nodeOverlay?.(id, data);
+  const { readOnly, apply, nodeOverlay, pathOf, multiSelect } = useTreeEditor();
+  const ov = nodeOverlay?.(id, data, pathOf(id));
   const onClick = ov?.onClick ?? data.onClick;
   const tau = data.activity_label.type === "Tau";
   const label = data.activity_label.type === "Activity" ? data.activity_label.value : "";
@@ -64,6 +64,7 @@ export default function LeafNode({ data, id, selected }: NodeProps<Node<LeafData
           ...ov?.style,
         }}
         onClick={onClick}
+        onContextMenu={ov?.onContextMenu}
         onDoubleClick={readOnly ? undefined : () => setEditing(true)}
       >
         {editing ? (

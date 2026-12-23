@@ -283,7 +283,7 @@ export const Conformance: StoryObj = {
   name: "Conformance",
   render: function ConformanceStory() {
     const [viewState, setViewState] = useState<Record<string, unknown>>({
-      "ocpnAnimation.tab": "conformance",
+      tab: "conformance",
     });
     return (
       <ViewStateProvider viewState={viewState} onViewStateChange={setViewState}>

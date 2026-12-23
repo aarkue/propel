@@ -1,5 +1,5 @@
 import { Badge, Button, Flex, Spinner, Text } from "@r4pm/components/ui";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo } from "react";
 import { PiArrowSquareOut, PiCheckCircle, PiGraph } from "react-icons/pi";
 import { EmptyState } from "../feedback/EmptyState";
 import {
@@ -24,7 +24,8 @@ import { describeConstraintRich } from "../oc-declare/constraintText";
 import { RankedBarList } from "../shared/RankedBarList";
 import type { OCDeclareArc } from "../oc-declare/index";
 import type { ConstraintLabel } from "../oc-declare/types";
-import { useViewSetting } from "../viewer/view-state";
+import type { ControlsProps } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
 import { useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
 import {
   type ArcViolation,
@@ -57,7 +58,28 @@ const MONO = "ui-monospace, monospace";
 const LANE_LABEL_W = 108;
 const MAX_LANES = 8;
 
-export interface ViolationExplorerProps extends ViewerProps<ArcViolations> {
+/** The filter and timeline window of the violation explorer. Also its view-state keys. */
+export interface ViolationExplorerControls {
+  /** Which violations the table lists. Default "all". */
+  show: Show;
+  /** The timeline of a violation's objects: around the violation, or their whole lifetime.
+   *  Default "focus". */
+  laneWindow: LaneWindow;
+}
+
+export type ViolationExplorerShow = Show;
+
+export const DEFAULT_VIOLATION_EXPLORER_CONTROLS: ViolationExplorerControls = {
+  show: "all",
+  laneWindow: "focus",
+};
+
+/** Props of {@link ViolationExplorer}. Opening an object calls `onOpenObject` and `onSelect`
+ *  (scope `"object"`, key the object id, data `{ objectType }`). View-state keys: `show`,
+ *  `laneWindow`. One `ViewStateProvider` serves one view. */
+export interface ViolationExplorerProps
+  extends ViewerProps<ArcViolations>,
+    ControlsProps<ViolationExplorerControls> {
   /** The constraint `data` checks. */
   arc: OCDeclareArc;
   /** Durations from source events to their first target event. */
@@ -72,19 +94,38 @@ export interface ViolationExplorerProps extends ViewerProps<ArcViolations> {
  * Why one OC-DECLARE constraint is violated: how many source events break it and how (too few or
  * too many target events), when, with which objects, and what the objects did instead. A violation
  * opens on a timeline of its objects.
+ * Honors: colorOf, format.dateTime (or format.date), format.duration, onSelect (object).
  */
 export function ViolationExplorer({
   data,
   arc,
   edgeStats,
   loadLanes,
-  onOpenObject,
+  onOpenObject: onOpen,
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
   ...config
 }: ViolationExplorerProps) {
   const cfg = useViewerConfig(config);
+  const [controls, set] = useControls(DEFAULT_VIOLATION_EXPLORER_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const { onSelect } = cfg;
+  const onOpenObject =
+    onOpen || onSelect
+      ? (objectType: string, id: string) => {
+          onOpen?.(objectType, id);
+          onSelect?.({ scope: "object", key: id, data: { objectType } });
+        }
+      : undefined;
   const duration = cfg.format?.duration ?? ((ms: number) => formatDuration(ms));
-  const date = cfg.format?.date ?? ((ms: number) => new Date(ms).toLocaleString());
-  const [show, setShow] = useViewSetting<Show>("violations.show", "all");
+  const date = cfg.format?.dateTime ?? cfg.format?.date ?? ((ms: number) => new Date(ms).toLocaleString());
+  const { show } = controls;
+  const setShow = (show: Show) => set({ show });
+  const fixed = (k: keyof ViolationExplorerControls) => isFixedControl(controlled, onControlsChange, k);
   // An index into `data.examples`, so a new result must not keep it.
   const [selected, setSelected] = useKeyedState<number | null>(data, null);
   const activityColor = (a: string) => cfg.colorOf?.("activity", a) ?? "var(--gray-11)";
@@ -116,7 +157,7 @@ export function ViolationExplorer({
           </Text>
         }
       >
-        <OptionMenu label="Show" value={show} options={SHOW} onChange={setShow} />
+        <OptionMenu label="Show" value={show} options={SHOW} onChange={setShow} readOnly={fixed("show")} />
       </Toolbar>
       <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 16 }}>
         <Flex direction="column" gap="5" style={{ maxWidth: 1280 }}>
@@ -251,6 +292,9 @@ export function ViolationExplorer({
                   arc={arc}
                   loadLanes={loadLanes}
                   onOpenObject={onOpenObject}
+                  laneWindow={controls.laneWindow}
+                  onLaneWindowChange={(laneWindow) => set({ laneWindow })}
+                  laneWindowFixed={fixed("laneWindow")}
                   activityColor={activityColor}
                   typeColor={typeColor}
                   date={date}
@@ -535,6 +579,9 @@ function ViolationDetail({
   arc,
   loadLanes,
   onOpenObject,
+  laneWindow,
+  onLaneWindowChange,
+  laneWindowFixed,
   activityColor,
   typeColor,
   date,
@@ -544,6 +591,9 @@ function ViolationDetail({
   arc: OCDeclareArc;
   loadLanes?: (objectIds: string[]) => Promise<ObjectLane[]>;
   onOpenObject?: (objectType: string, id: string) => void;
+  laneWindow: LaneWindow;
+  onLaneWindowChange: (w: LaneWindow) => void;
+  laneWindowFixed: boolean;
   activityColor: (a: string) => string;
   typeColor: (t: string) => string;
   date: (ms: number) => string;
@@ -559,7 +609,8 @@ function ViolationDetail({
   const fitId = useFitText(12, 400, MONO);
   const failed = error != null;
 
-  const [mode, setMode] = useState<LaneWindow>("focus");
+  const mode = laneWindow;
+  const setMode = onLaneWindowChange;
   const [lo, hi] = lanes ? laneRange(lanes, violation.time_ms, mode) : [0, 1];
   const W = 1000;
   const LEFT = 150;
@@ -575,7 +626,15 @@ function ViolationDetail({
       subtitle={`${violation.source} at ${date(violation.time_ms)}: ${violation.found} ${arc.to}, required ${cardinalityText(arc.counts)}${violation.instead ? `; next was ${violation.instead}` : ""}`}
       actions={
         <Flex gap="2" align="center">
-          {lanes && <Segmented value={mode} options={WINDOWS} onChange={setMode} aria-label="Time window" />}
+          {lanes && (
+            <Segmented
+              value={mode}
+              options={WINDOWS}
+              onChange={setMode}
+              readOnly={laneWindowFixed}
+              aria-label="Time window"
+            />
+          )}
           {onOpenObject && violation.objects[0] && (
             <Button
               size="1"

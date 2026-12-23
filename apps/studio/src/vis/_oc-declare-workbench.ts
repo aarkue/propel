@@ -5,6 +5,7 @@ import {
   nodeDisplayName,
   OC_DECLARE_HIDDEN_ACTIVITIES_KEY,
   type OCDeclareArc,
+  type OcDeclareControls,
   toArcs,
 } from "@r4pm/components";
 
@@ -112,20 +113,43 @@ export function newArcs(model: DeclareFlowModel, found: OCDeclareArc[]): OCDecla
 
 const NO_NAMES: string[] = [];
 
-/** The viewer's display settings in the panel's view state (same keys as `OCDeclareViewer`). */
-export function viewSettings(viewState: Record<string, unknown>): {
-  direction: "RIGHT" | "DOWN";
-  textLabels: boolean;
-  hiddenArcTypes: string[];
-  hiddenObjectTypes: string[];
-} {
+/** The display settings the panel controls: the viewer's controls but the hidden activities,
+ *  which the panel projects itself. */
+export type ViewSettings = Omit<OcDeclareControls, "hiddenActivities">;
+
+/** The viewer's display settings in the panel's view state (same keys as `OCDeclareViewer`). Panels
+ *  saved before 0.6 keep `layoutDirection` ("RIGHT" | "DOWN") and `showTextLabels`, read as fallback. */
+export function viewSettings(viewState: Record<string, unknown>): ViewSettings {
   // A shared empty list keeps the props stable while nothing is hidden.
   const names = (v: unknown) =>
     Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]) : NO_NAMES;
+  const direction =
+    viewState.direction === "TB" || viewState.direction === "LR"
+      ? viewState.direction
+      : viewState.layoutDirection === "DOWN"
+        ? "TB"
+        : "LR";
+  const textLabels =
+    typeof viewState.textLabels === "boolean" ? viewState.textLabels : viewState.showTextLabels === true;
   return {
-    direction: viewState.layoutDirection === "DOWN" ? "DOWN" : "RIGHT",
-    textLabels: viewState.showTextLabels === true,
+    direction,
+    textLabels,
     hiddenArcTypes: names(viewState.hiddenArcTypes),
     hiddenObjectTypes: names(viewState.hiddenObjectTypes),
+  };
+}
+
+/** `viewState` with the display settings of `next` under the current keys, the pre-0.6 ones dropped. */
+export function withViewSettings(
+  viewState: Record<string, unknown>,
+  next: ViewSettings,
+): Record<string, unknown> {
+  const { layoutDirection: _d, showTextLabels: _t, ...rest } = viewState;
+  return {
+    ...rest,
+    direction: next.direction,
+    textLabels: next.textLabels,
+    hiddenArcTypes: next.hiddenArcTypes,
+    hiddenObjectTypes: next.hiddenObjectTypes,
   };
 }

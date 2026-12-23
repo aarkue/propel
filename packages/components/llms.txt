@@ -166,24 +166,36 @@ Set once via `ViewerConfigProvider`. Any viewer overrides any field with a prop 
 ```ts
 interface ViewerConfig {
   colorOf?: (scope: string, key: string) => string | undefined;
-  format?: { number?: (n: number) => string; date?: (ms: number) => string; duration?: (ms: number) => string };
+  format?: { number?: (n: number) => string; date?: (ms: number) => string; dateTime?: (ms: number) => string; duration?: (ms: number) => string };
   actions?: ViewerAction[];              // context-menu entries on elements
   alignmentStyle?: "trace" | "deviation";
   onSelect?: (target: ViewerTarget) => void;
   onElementContextMenu?: (target: ViewerTarget, event: { clientX: number; clientY: number }) => void;
   viz?: VizTransport;                    // rust4pm's visualization: graph layout and SVG export
-  routing?: "diagonal" | "orthogonal";   // edge routing of DFG, OC-DFG and OCEL type graph
+  routing?: EdgeRouting;                 // "diagonal" | "orthogonal": DFG, OC-DFG and OCEL type graph
 }
 
-interface ViewerProps<T> extends ViewerConfig { data: T; handle?: string }
-type StaticViewerProps<T> = { data: T };   // viewers with no interactive surface
+interface ViewerProps<T> extends ViewerConfig { data: T; handle?: string } // handle: opaque, never read
+type StaticViewerProps<T> = { data: T };   // FitnessView, LogSummary, JSONViewer, OCELCountInfo
 interface ViewerTarget { scope: string; key: string; data?: unknown }
 ```
 
-`ViewerTarget.scope` values emitted today: `"activity"` (DFG / OC-DFG clicks and context menus) and
-`"time-range"` with key `"<startMs>/<endMs>"` (dotted chart selection). Treat it as an open string.
+`ViewerTarget.scope` values emitted today, on click (`onSelect`) and right-click (`actions`,
+`onElementContextMenu`):
 
-Between provider and prop, `format` merges field by field. The other fields replace wholesale.
+- `"activity"`: DFG, OC-DFG and `DfgDiffViewer` nodes, `LogVariants` chips, process tree leaves
+  (data `{ path }`), event types in `OcelTypeGraph`.
+- `"objectType"`: object types in `OcelTypeGraph`.
+- `"transition"`, `"place"`: `PetriNetViewer`, `ObjectCentricPetriNetViewer`; key is the node id.
+- `"variant"`: `AlignmentListViewer` rows; key is the index into `variant_alignments`.
+- `"object"`: `ViolationExplorer`; key is the object id, data `{ objectType }`.
+- `"reflowCell"`: `ReflowView`; key is `activity + "\n" + objectType`.
+- `"time-range"`: `DottedChart` selection (click only); key is `"<startMs>/<endMs>"`.
+
+Treat `scope` as an open string. A `colorOf` that returns `undefined` falls back to `colorForKey`.
+`format.dateTime` (times of day) falls back to `format.date`; `format.number` is not read by any
+built-in viewer yet. Between provider and prop, `format` merges field by field. The other fields
+replace wholesale.
 
 ## Analysis views and the view kit
 
@@ -193,14 +205,22 @@ prefix tree and model sweep) share one shape:
 
 ```tsx
 <WorkloadCalendar
-  data={workload}                            // the engine result
-  controls={controls}                        // settings the host persists
-  onControlsChange={setControls}             // omit for read-only settings
+  data={workload}                            // the engine result, or `load` instead (below)
+  controls={controls}                        // partial: the fields given are pinned
+  onControlsChange={setControls}             // receives the full object; omit for read-only menus
   {...viewerConfig}                          // ViewerProps: colorOf, format, onSelect, ...
 />
 ```
 
 Each exports `XxxProps`, and views with settings export `XxxControls` and `DEFAULT_XXX_CONTROLS`.
+Every field of a `XxxControls` type is required; start literals from the defaults. Views whose
+controls are engine parameters (`ExecutionGraphView`, `PathSchemasView`, `PathSchemaSelectors`,
+`ObjectLifelinesView`, `PerformanceSpectrumView`, `WorkloadCalendar`, `ReflowView`,
+`PrefixTreeView`, `DottedChart`) take exactly one of `data` and `load(controls, signal)`. With
+`load` the view fetches on mount and on every engine-parameter change, aborts stale requests, and
+shows loading, error and retry; keep `load` stable with `useCallback`. Their parameter menus are
+interactive with `onControlsChange` or `load`, and plain text otherwise. Their props types are
+unions, so extend them with `type X = ExecutionGraphViewProps & { ... }`, not `interface extends`.
 
 - **Toolbars.** A view's toolbar renders into the element of `ToolbarHostContext` when a host
   provides one (e.g., a panel header), and inline above the view otherwise.
@@ -274,10 +294,10 @@ Viewers registering a vector source, and whether a prop can override the key:
 | Registry key | `exportKey` prop overrides it | Source |
 | --- | --- | --- |
 | `deviation-alignment-strip` | yes | `src/shared/DeviationAlignmentStrip.tsx` |
-| `dfg` | no | `src/dfg/DfgGraph.tsx` |
-| `log-variants` | no | `src/log-variants.tsx` |
-| `oc-declare` | no | `src/oc-declare/OCDeclareViz.tsx` |
-| `ocel-type-graph` | no | `src/ocel-type-graph/OcelTypeGraph.tsx` |
+| `dfg` | yes | `src/dfg/DfgGraph.tsx` |
+| `log-variants` | yes | `src/log-variants.tsx` |
+| `oc-declare` | yes | `src/oc-declare/OCDeclareViz.tsx` |
+| `ocel-type-graph` | yes | `src/ocel-type-graph/OcelTypeGraph.tsx` |
 | `ocpn` | yes | `src/object-centric-petri-net.tsx` |
 | `ocpn` | yes | `src/object-centric-petri-net.tsx` |
 | `ocpn-simulator` | yes | `src/object-centric-petri-net-simulator.tsx` |
@@ -331,9 +351,27 @@ highlights, dimming and heatmaps carried over. The same helpers are exported for
 routes a model's edges again after a drag. `layoutGraph`, `rerouteGraph` and `layoutTree` take a
 caller-built graphlay `GraphRequest`.
 
+## DFG arc filter
+
+`DFGViewer` and `OCDFGViewer` take `arcFilter`, applied per object type on top of the edge slider
+(`controls.edgeSlider`): `"connected"` (default) the N most frequent arcs plus the arcs that put
+every shown activity on a path from the start to the end (`connectedArcs`), `"top"` only the N
+most frequent, `"all"` every arc and no slider, or an `ArcFilter` function
+`(arcs, n, activityCounts) => arcs`. `settings={false}` hides the settings card.
+
+```tsx
+<DFGViewer data={dfg} arcFilter="connected" controls={{ edgeSlider: 10 }} />
+```
+
+The DFG viewers also take names only (`DfgInput`, `OcDfgInput`: activities without counts,
+optional start and end). Without counts, every arc is shown and there is no slider.
+
 ## OC-DECLARE editing
 
-`OCDeclareViz` shows a `DeclareFlowModel` and, with `editable` and `onChange`, edits it.
+`OCDeclareViz` shows a `DeclareFlowModel` and, with `editable` and `onChange`, edits it. Its
+settings (and those of `OCDeclareViewer`) are `controls` of type `OcDeclareControls`:
+`direction` (`"LR"` default or `"TB"`), `textLabels`, `hiddenArcTypes`, `hiddenObjectTypes` and
+`hiddenActivities`, the lists as arrays. `settings={false}` hides the settings card.
 `editTools={false}` keeps the arrangement editable (drags, Layout) but offers no content editing.
 `onHideActivity` and `onFocusActivity` add Hide and Focus to an activity's hover, for a host that
 projects activities away. `activityPicker={false}` drops the side panel's activity picker when the
@@ -349,15 +387,27 @@ host has its own.
 
 ## Persisted display settings
 
-Viewers hold small display choices in local state: DFG metric and direction, edge cutoff, export row
-limit. `ViewStateProvider` hoists them to the host.
+The fields of a view's controls that the host leaves out of `controls` are kept by the view, in
+local state or, under a `ViewStateProvider`, in the view state. Its keys are the fields of the
+controls type, so `ViewStateProvider` can be typed:
 
 ```tsx
-<ViewStateProvider viewState={saved} onViewStateChange={setSaved}>...</ViewStateProvider>
+<ViewStateProvider<DfgControls> viewState={saved} onViewStateChange={setSaved}>
+  <DFGViewer data={dfg} />
+</ViewStateProvider>
 ```
 
-`viewState` is an opaque `Record<string, unknown>`; persist it as JSON. Without a provider the
-underlying `useViewSetting(key, initial)` behaves as plain `useState`.
+Persist the view state as JSON, and use one provider per view, since keys such as `direction` are
+shared between views. A field in the view state is a start value the user can change; a field in
+`controls` is pinned. `defaultControls` sets start values without a provider (like `defaultValue`),
+and a value in the view state takes precedence. Some fields (playback time, simulator marking
+and traces) are not saved. `useControls(defaults, props)` (with `controls`, `onControlsChange`,
+`defaultControls`) gives host components the same behavior,
+and `useViewSetting(key, initial)` behaves as plain `useState` without a provider.
+
+Other chrome toggles: `legend={false}` on `DfgDiffViewer` and `ObjectCentricPetriNetViewer`,
+`panel={false}` on `AlignmentNetViewer`, `views` on the log editors and `modes` on the
+workbenches.
 
 ## Async, loading, error and empty states
 

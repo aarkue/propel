@@ -2,7 +2,8 @@ import { SegmentedControl, Separator, Text, Tooltip, usePagedList } from "@r4pm/
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PiInfo } from "react-icons/pi";
 import type { PlotParams } from "react-plotly.js";
-import { useViewSetting } from "../viewer/view-state";
+import type { ControlsProps } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
 import { ErrorState } from "../feedback/ErrorState";
 import { LoadingState } from "../feedback/LoadingState";
 import { flattenColor, hexTriple, parseComputedColor, softBadgeStyle } from "../dfg/util/colors";
@@ -35,6 +36,12 @@ import {
 const COLOR_VARIANT = "#3E63DD";
 const COLOR_CASE = "#EF5F00";
 const SHAPES: readonly DistributionShape[] = ["bars", "curve", "strip", "cases"];
+const SHAPE_LABEL: Record<DistributionShape, string> = {
+  bars: "Bars",
+  curve: "Curve",
+  strip: "Strip",
+  cases: "Cases",
+};
 const ANCHORS: readonly GapAnchor[] = ["zero", "predecessor"];
 
 function defaultFormat(ms: number): string {
@@ -146,14 +153,51 @@ const VARIANT_SORTS: readonly VariantSort[] = [
 ];
 const CASE_SORTS: readonly CaseSort[] = ["LogOrder", "FastestFirst", "SlowestFirst"];
 
-export type VariantTimeProfileChartProps = VariantTimingLoaders;
+/** The selection and display settings of the variant time profile. Also its view-state keys. */
+export interface VariantTimeProfileControls {
+  /** The variant shown, by its activities; null for the most frequent. Default null. */
+  variant: string[] | null;
+  /** Order of the variant list. Default "Frequency". */
+  variantSort: VariantSort;
+  /** The overlaid case; null for none. Default null. */
+  case: string | null;
+  /** Order of the case list. Default "LogOrder". */
+  caseSort: CaseSort;
+  /** Legend groups hidden by a click on their entry. Default none. */
+  hiddenSeries: string[];
+  /** How each step's distribution is drawn. Default "bars". */
+  distShape: DistributionShape;
+  /** What the transition times are measured from. Default "zero". */
+  gapAnchor: GapAnchor;
+}
+
+export const DEFAULT_VARIANT_TIME_PROFILE_CONTROLS: VariantTimeProfileControls = {
+  variant: null,
+  variantSort: "Frequency",
+  case: null,
+  caseSort: "LogOrder",
+  hiddenSeries: [],
+  distShape: "bars",
+  gapAnchor: "zero",
+};
+
+/** Props of {@link VariantTimeProfileChart}: the loaders (for in-memory data,
+ *  `inMemoryVariantTiming(...)`) and the typed controls. View-state keys: the fields of
+ *  {@link VariantTimeProfileControls}. One `ViewStateProvider` serves one view. */
+export type VariantTimeProfileChartProps = VariantTimingLoaders & ControlsProps<VariantTimeProfileControls>;
 
 /** Schwanen-Kuesters plot: per variant, the elapsed time since case start at each step as median,
  *  mean and percentile bands, with each step's distribution (bars, curve, strip or every case), the transition time to
  *  the next step and the reference for independent transitions; optionally with one case overlaid.
  *  Hosts without distributions get only the bands. For data already in memory, use
  *  `inMemoryVariantTiming` as the loaders. */
-export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTimeProfileChartProps) {
+export function VariantTimeProfileChart({
+  loadVariants,
+  loadProfile,
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
+}: VariantTimeProfileChartProps) {
   const fmt = useViewerConfig({}).format?.duration ?? defaultFormat;
   const activityColor = useColorOf("activity");
   const theme = usePlotColors(THEME_COLORS);
@@ -161,20 +205,34 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
   // redrawn once it exists, and its width is followed to a new one after a remount.
   const [plotEl, setPlotEl] = useState<HTMLDivElement | null>(null);
   const plotWidth = Math.max(100, useWidth(plotEl) - MARGIN_X);
+  const [controls, setControls] = useControls(DEFAULT_VARIANT_TIME_PROFILE_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const fixed = (k: keyof VariantTimeProfileControls) => isFixedControl(controlled, onControlsChange, k);
   // Stored settings may come from an older version of this chart, so each is checked before use.
-  const [storedActivities, setActivities] = useViewSetting<unknown>("variant", null);
-  const [storedVariantSort, setVariantSort] = useViewSetting<unknown>("variantSort", "Frequency");
-  const [storedCaseId, setCaseId] = useViewSetting<unknown>("case", null);
-  const [storedCaseSort, setCaseSort] = useViewSetting<unknown>("caseSort", "LogOrder");
+  const {
+    variant: storedActivities,
+    variantSort: storedVariantSort,
+    case: storedCaseId,
+    caseSort: storedCaseSort,
+    hiddenSeries: storedHidden,
+    distShape: storedShape,
+    gapAnchor: storedAnchor,
+  } = controls as { [K in keyof VariantTimeProfileControls]: unknown };
+  const setVariantSort = (variantSort: VariantSort) => setControls({ variantSort });
+  const setCaseId = (caseId: string | null) => setControls({ case: caseId });
+  const setCaseSort = (caseSort: CaseSort) => setControls({ caseSort });
+  const setHidden = (hiddenSeries: string[]) => setControls({ hiddenSeries });
+  const setShape = (v: string) => setControls({ distShape: v as DistributionShape });
+  const setAnchor = (v: string) => setControls({ gapAnchor: v as GapAnchor });
   const activities = isStringArray(storedActivities) ? storedActivities : null;
   const variantSort = oneOf(storedVariantSort, VARIANT_SORTS, "Frequency");
   const caseId = typeof storedCaseId === "string" ? storedCaseId : null;
   const caseSort = oneOf(storedCaseSort, CASE_SORTS, "LogOrder");
   // Legend groups (or names) hidden by a click on their legend entry.
-  const [storedHidden, setHidden] = useViewSetting<unknown>("hiddenSeries", []);
   const hidden = isStringArray(storedHidden) ? storedHidden : [];
-  const [storedShape, setShape] = useViewSetting<unknown>("distShape", "bars");
-  const [storedAnchor, setAnchor] = useViewSetting<unknown>("gapAnchor", "zero");
   const shape = oneOf(storedShape, SHAPES, "bars");
   const anchor = oneOf(storedAnchor, ANCHORS, "zero");
   const [meta, setMeta] = useState<Omit<VariantTimingPage, "total" | "rows"> | null>(null);
@@ -201,8 +259,7 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
   });
 
   const selectVariant = (acts: string[]) => {
-    setActivities(acts);
-    setCaseId(null);
+    setControls({ variant: acts, case: null });
     setOverlay(null);
     setCaseIndex(-1);
   };
@@ -603,8 +660,10 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
           list={variants}
           selected={selected}
           onSelect={(v) => selectVariant(v.activities)}
+          disabled={fixed("variant")}
           sort={variantSort}
           onSortChange={setVariantSort}
+          sortDisabled={fixed("variantSort")}
           totalCases={meta?.num_timed_cases ?? 0}
           numVariants={meta?.num_variants ?? 0}
           untimedCases={meta?.num_untimed_cases ?? 0}
@@ -629,8 +688,10 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
               setCaseId(c?.case_id ?? null);
               setCaseIndex(cases.query.trim() || !c ? -1 : index);
             }}
+            disabled={fixed("case")}
             sort={caseSort}
             onSortChange={setCaseSort}
+            sortDisabled={fixed("caseSort")}
             fmt={fmt}
             onStep={stepCase}
             canStep={{
@@ -646,10 +707,16 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
                 label="Transitions start at"
                 help="Transition times are drawn right of each step. Starting at 0, they read off the y-axis as durations. Starting at the step's median time since case start, they show when the next step is reached."
               >
-                <SegmentedControl.Root size="1" value={anchor} onValueChange={(v) => setAnchor(v)}>
-                  <SegmentedControl.Item value="zero">0</SegmentedControl.Item>
-                  <SegmentedControl.Item value="predecessor">Step median</SegmentedControl.Item>
-                </SegmentedControl.Root>
+                {fixed("gapAnchor") ? (
+                  <Text size="1" weight="medium">
+                    {anchor === "zero" ? "0" : "Step median"}
+                  </Text>
+                ) : (
+                  <SegmentedControl.Root size="1" value={anchor} onValueChange={(v) => setAnchor(v)}>
+                    <SegmentedControl.Item value="zero">0</SegmentedControl.Item>
+                    <SegmentedControl.Item value="predecessor">Step median</SegmentedControl.Item>
+                  </SegmentedControl.Root>
+                )}
               </Option>
               <Separator orientation="vertical" />
               <Option
@@ -657,14 +724,20 @@ export function VariantTimeProfileChart({ loadVariants, loadProfile }: VariantTi
                 help="Shape of the distributions at each step. Bars and Strip show histograms, Curve a kernel density estimate, and Cases every case at its time unit (e.g., one day) without bins."
               >
                 {/* A stored "cases" shows as bars on hosts without unit counts. */}
-                <SegmentedControl.Root size="1" value={drawnShape} onValueChange={(v) => setShape(v)}>
-                  <SegmentedControl.Item value="bars">Bars</SegmentedControl.Item>
-                  <SegmentedControl.Item value="curve">Curve</SegmentedControl.Item>
-                  <SegmentedControl.Item value="strip">Strip</SegmentedControl.Item>
-                  {(!profile || hasUnits) && (
-                    <SegmentedControl.Item value="cases">Cases</SegmentedControl.Item>
-                  )}
-                </SegmentedControl.Root>
+                {fixed("distShape") ? (
+                  <Text size="1" weight="medium">
+                    {SHAPE_LABEL[drawnShape]}
+                  </Text>
+                ) : (
+                  <SegmentedControl.Root size="1" value={drawnShape} onValueChange={(v) => setShape(v)}>
+                    <SegmentedControl.Item value="bars">Bars</SegmentedControl.Item>
+                    <SegmentedControl.Item value="curve">Curve</SegmentedControl.Item>
+                    <SegmentedControl.Item value="strip">Strip</SegmentedControl.Item>
+                    {(!profile || hasUnits) && (
+                      <SegmentedControl.Item value="cases">Cases</SegmentedControl.Item>
+                    )}
+                  </SegmentedControl.Root>
+                )}
               </Option>
             </div>
           )}

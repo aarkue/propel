@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview";
 import type { IconType } from "react-icons";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -34,6 +34,7 @@ import { PanelFrame } from "../panels/panel-header";
 import { JOB_UNITS } from "../shell/job-units";
 import { labelForKind } from "../shell/object-colors";
 import { useJobProgress } from "./components/use-job";
+import { renameLegacyViewKeys } from "./legacy-view-keys";
 
 /**
  * Single source of truth for a visualization. ONE `defineVis(...)` emits both a dockview
@@ -220,7 +221,8 @@ function makeDataPanelComponent(
   return function VisPanel(props: IDockviewPanelProps) {
     const { id, selector } = useDatasetSelection(source.needs, props);
     const [c, setC] = usePanelState(props, "controls", controls?.initial);
-    const [viewState, setViewState] = usePanelState(props, "viewState", EMPTY_VIEW_STATE);
+    const [savedViewState, setViewState] = usePanelState(props, "viewState", EMPTY_VIEW_STATE);
+    const viewState = useMemo(() => renameLegacyViewKeys(savedViewState), [savedViewState]);
     // A panel opened with `autorun` (a demo) runs right away.
     const deferred = spec.deferred && !props.params?.autorun;
     // Committed inputs that actually ran (deferred only). For non-deferred panels the live inputs
@@ -657,4 +659,19 @@ export function defineDatasetPanel(
     );
   }
   return build({ ...spec, supports: spec.supports ?? [spec.needs], component: DatasetPanel } as AnyVis);
+}
+
+/** `onControlsChange` for a view whose controls also hold display settings: forwards only the
+ *  engine fields `keys`, and only when one of them changed, so a display change does not refetch. */
+export function forwardEngineControls<C, K extends keyof C>(
+  current: Pick<C, K>,
+  keys: readonly K[],
+  set: ((next: Pick<C, K>) => void) | undefined,
+): ((next: C) => void) | undefined {
+  if (!set) return undefined;
+  return (next) => {
+    const picked = Object.fromEntries(keys.map((k) => [k, next[k]])) as Pick<C, K>;
+    if (keys.every((k) => JSON.stringify(picked[k]) === JSON.stringify(current[k]))) return;
+    set(picked);
+  };
 }

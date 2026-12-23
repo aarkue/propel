@@ -112,7 +112,7 @@ colorToHex("indigo", "light");
 SVG export resolves colors to concrete sRGB values at export time, which is what carries `color-mix`,
 `var(--gray-11)` and the rest of the theme-dependent values into a file. A palette returning raw hex
 is always safe. One returning CSS variables works as long as those variables are defined on the page
-when the export runs. See [Image Export](?path=/docs/getting-started-image-export--docs).
+when the export runs. See [Graph Layout & Export](?path=/docs/getting-started-graph-layout-export--docs).
 
 ## Keeping colors stable
 
@@ -130,5 +130,5 @@ const colorOf = useCallback<ColorResolver>((scope, key) => palette[key], [palett
 ## See also
 
 - [Viewer Configuration](?path=/docs/getting-started-viewer-configuration--docs): the config object `colorOf` lives on.
-- [Sizing & Layout](?path=/docs/getting-started-sizing-layout--docs): theme setup and dark mode.
-- [Image Export](?path=/docs/getting-started-image-export--docs): how colors reach an exported file.
+- [Introduction](?path=/docs/getting-started-introduction--docs): theme setup and dark mode.
+- [Graph Layout & Export](?path=/docs/getting-started-graph-layout-export--docs): how colors reach an exported file.

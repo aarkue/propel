@@ -78,7 +78,8 @@ function smoothPath(xs: number[], ys: number[], base: number): string {
 
 export type ObjectPopulationViewProps = ViewerProps<ObjectPopulation>;
 
-/** Objects alive per type over time, one smooth area per type on a shared time axis. */
+/** Objects alive per type over time, one smooth area per type on a shared time axis.
+ *  Honors: colorOf, format.date, format.duration. */
 export function ObjectPopulationView({ data, colorOf, format }: ObjectPopulationViewProps) {
   const cfg = useViewerConfig({ colorOf, format });
   const [scale, setScale] = useViewSetting<Scale>("population.scale", "own");

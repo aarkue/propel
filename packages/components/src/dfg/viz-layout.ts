@@ -1,4 +1,5 @@
 import type { TypeBadge } from "../shared/type-badges";
+import type { EdgeRouting, LayoutDirection } from "../viewer/viewer-config";
 import { pointAlong } from "../ocel-type-graph/type-graph";
 import {
   type Dfg,
@@ -30,6 +31,8 @@ import {
   formatMetricValue,
   isPerformanceMetric,
 } from "./util/dfg-model";
+import { dfgHasTerminals } from "./normalize";
+import { type ArcFilter, rankedGroups, topArcs } from "./arc-filter";
 import { durationColor } from "./util/duration";
 import type { DfArcDuration, DfPerformance, OcelDfPerformance } from "./util/performance-types";
 
@@ -40,19 +43,26 @@ export type DfgSource = { kind: "dfg"; data: Dfg } | { kind: "ocdfg"; data: OcDf
  *  group order. */
 export type ShownDfg = DfgSource;
 
-export type DfgRouting = "diagonal" | "orthogonal";
-
 export function arcKey(group: string | undefined, kind: DfgArcKind, from: string, to: string): string {
   return [group ?? "", kind, from, to].join("\u0000");
 }
 
 const durationOf = (d: DfArcDuration): DfgArcDuration => ({
-  mean_ms: d.mean_ms,
-  median_ms: d.median_ms,
-  p90_ms: d.p90_ms,
-  min_ms: d.min_ms,
-  max_ms: d.max_ms,
+  mean_ms: d.mean_ms ?? undefined,
+  median_ms: d.median_ms ?? undefined,
+  p90_ms: d.p90_ms ?? undefined,
+  min_ms: d.min_ms ?? undefined,
+  max_ms: d.max_ms ?? undefined,
 });
+
+const ALL_METRICS: DfgMetric[] = ["count", "pct_source", "mean", "median", "p90", "min", "max"];
+
+/** The metrics with a value for at least one arc. Without counts, neither frequency metric. */
+export function availableMetrics(arcs: DfgArc[], counted = true): DfgMetric[] {
+  return ALL_METRICS.filter((m) =>
+    isPerformanceMetric(m) ? arcs.some((a) => computeMetricValue(a, m, 0) != null) : counted,
+  );
+}
 
 function arcsOf(dfg: Dfg, group: string | undefined, performance: DfArcDuration[] | undefined): DfgArc[] {
   const durations = new Map((performance ?? []).map((d) => [`${d.source}\u0000${d.target}`, d]));
@@ -120,6 +130,27 @@ export function ocActivityCounts(ocdfg: OcDfg, types: string[]): Record<string, 
  *  can widen past it. */
 const MAX_INITIAL_EDGES = 25;
 
+/** The slider values, from 0 up, at which `filter` shows a different set of arcs than at the value
+ *  before. Every slider step then changes the graph. */
+export function sliderSteps(
+  arcs: DfgArc[],
+  activityCounts: Record<string, number>,
+  filter: ArcFilter = topArcs,
+): number[] {
+  const max = Math.max(0, ...rankedGroups(arcs).map((l) => l.length));
+  const steps = [0];
+  let prev = "";
+  for (let n = 1; n <= max; n++) {
+    const key = filter(arcs, n, activityCounts)
+      .map((a) => a.key)
+      .sort()
+      .join("\u0001");
+    if (key !== prev) steps.push(n);
+    prev = key;
+  }
+  return steps;
+}
+
 export interface ArcSelection {
   kept: DfgArc[];
   /** The top-N per group in effect. */
@@ -128,22 +159,17 @@ export interface ArcSelection {
 }
 
 const isTerminal = (id: string) => id === DFG_START_ID || id === DFG_END_ID;
-
-/** The `slider` most frequent arcs of each group. Without a user choice, the largest N whose union
- *  stays within {@link MAX_INITIAL_EDGES} (at least 1, so every group shows an arc). */
+/** The arcs `filter` keeps at slider value `slider` (default {@link topArcs}: the `slider` most
+ *  frequent of each group). Without a user choice, the largest N whose top-N union stays within
+ *  {@link MAX_INITIAL_EDGES} (at least 1, so every group shows an arc). */
 export function selectArcs(
   arcs: DfgArc[],
   userSlider: number | null,
   activityCounts: Record<string, number>,
+  filter: ArcFilter = topArcs,
+  steps: number[] = sliderSteps(arcs, activityCounts, filter),
 ): ArcSelection {
-  const byGroup = new Map<string, DfgArc[]>();
-  for (const a of arcs) {
-    const list = byGroup.get(a.group ?? "") ?? [];
-    list.push(a);
-    byGroup.set(a.group ?? "", list);
-  }
-  for (const list of byGroup.values()) list.sort((x, y) => y.count - x.count || x.key.localeCompare(y.key));
-  const sizes = [...byGroup.values()].map((l) => l.length);
+  const sizes = rankedGroups(arcs).map((l) => l.length);
   const maxGroupSize = Math.max(1, ...sizes);
 
   let slider: number;
@@ -159,12 +185,14 @@ export function selectArcs(
     slider = userSlider;
   }
   const n = Math.min(Math.max(0, slider), maxGroupSize);
-  const kept = [...byGroup.values()].flatMap((list) => list.slice(0, n));
+  const kept = filter(arcs, n, activityCounts);
 
   const keptActivities = new Set<string>();
   for (const a of kept) {
     for (const id of [a.from, a.to]) if (!isTerminal(id)) keptActivities.add(id);
   }
+  // With every arc kept, activities without an arc are drawn too (see `shownModel`).
+  if (kept.length >= arcs.length) for (const act of Object.keys(activityCounts)) keptActivities.add(act);
   const totalActs = Object.keys(activityCounts).length;
   const totalEvents = Object.values(activityCounts).reduce((s, v) => s + v, 0);
   const shownEvents = [...keptActivities].reduce((s, k) => s + (activityCounts[k] ?? 0), 0);
@@ -179,7 +207,7 @@ export function selectArcs(
       edges: {
         shown: kept.length,
         total: arcs.length,
-        sliderMax: maxGroupSize,
+        steps,
         pct: pct(kept.length >= arcs.length, shownArcCount, totalArcCount),
       },
       activities: {
@@ -191,7 +219,7 @@ export function selectArcs(
   };
 }
 
-function dfgOf(arcs: DfgArc[], activities: Record<string, number>): Dfg {
+function dfgOf(arcs: DfgArc[], activities: Record<string, number>, isolated: boolean): Dfg {
   const out: Dfg = {
     activities: {},
     directly_follows_relations: [],
@@ -201,6 +229,7 @@ function dfgOf(arcs: DfgArc[], activities: Record<string, number>): Dfg {
   const touch = (act: string) => {
     out.activities[act] = activities[act] ?? 0;
   };
+  if (isolated) for (const act of Object.keys(activities)) touch(act);
   for (const a of arcs) {
     if (a.kind === "follows") {
       out.directly_follows_relations.push([[a.from, a.to], a.count]);
@@ -217,17 +246,27 @@ function dfgOf(arcs: DfgArc[], activities: Record<string, number>): Dfg {
   return out;
 }
 
+/** Whether the source has a start or end activity (of a shown object type), so terminals are drawn. */
+export function sourceHasTerminals(source: DfgSource): boolean {
+  if (source.kind === "dfg") return dfgHasTerminals(source.data);
+  return source.types.some((t) => {
+    const dfg = source.data.object_type_to_dfg[t];
+    return dfg != null && dfgHasTerminals(dfg);
+  });
+}
+
 /** The model of the kept arcs: their activities, relations and start and end counts. An object
- *  type without kept arcs is left out, so it draws no terminals. */
-export function shownModel(source: DfgSource, kept: DfgArc[]): ShownDfg {
-  if (source.kind === "dfg") return { kind: "dfg", data: dfgOf(kept, source.data.activities) };
+ *  type without kept arcs is left out, so it draws no terminals. With `isolated` (all arcs kept),
+ *  every activity of the source is kept, also one without an arc. */
+export function shownModel(source: DfgSource, kept: DfgArc[], isolated = false): ShownDfg {
+  if (source.kind === "dfg") return { kind: "dfg", data: dfgOf(kept, source.data.activities, isolated) };
   const object_type_to_dfg: Record<string, Dfg> = {};
   const types: string[] = [];
   for (const t of source.types) {
     const dfg = source.data.object_type_to_dfg[t];
     const mine = kept.filter((a) => a.group === t);
-    if (!dfg || mine.length === 0) continue;
-    object_type_to_dfg[t] = dfgOf(mine, dfg.activities);
+    if (!dfg || (mine.length === 0 && !(isolated && Object.keys(dfg.activities).length > 0))) continue;
+    object_type_to_dfg[t] = dfgOf(mine, dfg.activities, isolated);
     types.push(t);
   }
   return { kind: "ocdfg", data: { object_type_to_dfg }, types };
@@ -259,15 +298,17 @@ export const widthFromCount = (count: number, max: number) =>
 
 /** Each arc's label and width under `metric`. Counts are drawn as rust4pm draws them. A percentage
  *  or duration spreads the widths over its range, and with `heatmap` colors durations. An arc
- *  without a value (e.g., a start arc's duration) gets no label. */
+ *  without a value (e.g., a start arc's duration) gets no label. With `counted: false` the
+ *  frequency metrics have no value: arcs are unlabeled and of one width. */
 export function arcLooks(
   arcs: DfgArc[],
   metric: DfgMetric,
   sourceCount: (arc: DfgArc) => number,
-  opts: { formatDuration?: (ms: number) => string; heatmap?: boolean } = {},
+  opts: { formatDuration?: (ms: number) => string; heatmap?: boolean; counted?: boolean } = {},
 ): Map<string, ArcLook> {
   const values = new Map<string, number>();
-  for (const a of arcs) {
+  const valued = opts.counted !== false || isPerformanceMetric(metric);
+  for (const a of valued ? arcs : []) {
     const v = computeMetricValue(a, metric, sourceCount(a));
     if (v != null) values.set(a.key, v);
   }
@@ -306,8 +347,12 @@ const nodeRef = (id: string): DfgNodeRef =>
       : { kind: "activity", name: id };
 
 export interface DfgView {
-  direction: "TB" | "LR";
-  routing?: DfgRouting;
+  direction: LayoutDirection;
+  /** Show each activity's count under its name. Default true. */
+  counts?: boolean;
+  /** Draw the START/END terminals. Default true. */
+  terminals?: boolean;
+  routing?: EdgeRouting;
   /** Object types drawn as a row at the bottom of an activity; rust4pm makes room for them. */
   badges?: Record<string, TypeBadge[]>;
 }
@@ -332,9 +377,13 @@ export function dfgBuildOptions(
   for (const d of dfgs) for (const act of Object.keys(d.activities)) activities.add(act);
   const nodes = [...activities]
     .sort()
-    .map((name) => [{ kind: "activity", name }, { label: (activityCounts[name] ?? 0).toLocaleString("en") }]);
+    .map((name) => [
+      { kind: "activity", name },
+      { label: view.counts === false ? "" : (activityCounts[name] ?? 0).toLocaleString("en") },
+    ]);
   return {
     direction: view.direction === "LR" ? "leftright" : "topbottom",
+    ...(view.terminals === false ? { terminals: false } : {}),
     ...(shown.kind === "ocdfg" ? { object_types: shown.types } : {}),
     annotations: { nodes, edges },
     ...(view.badges ? { badges: view.badges } : {}),
@@ -412,7 +461,7 @@ export async function layoutDfg(
   options: Record<string, unknown>,
   kept: DfgArc[],
 ): Promise<LaidDfg> {
-  if (!viz) return columnLayout(kept);
+  if (!viz) return columnLayout(kept, isolatedActivities(shown, kept));
   if (shown.kind === "dfg") {
     const laid = await layoutModel(viz, "dfg", shown.data, options);
     return {
@@ -439,9 +488,17 @@ const activitySize = (name: string): Size => ({
 });
 const COLUMN_GAP = 40;
 
-/** The engine-less fallback: the arcs' nodes in one column, starts first and ends last, with
- *  straight edges. */
-export function columnLayout(kept: DfgArc[]): LaidDfg {
+/** The shown activities that no kept arc touches. */
+function isolatedActivities(shown: ShownDfg, kept: DfgArc[]): string[] {
+  const touched = new Set(kept.flatMap((a) => [a.from, a.to]));
+  const dfgs = shown.kind === "dfg" ? [shown.data] : Object.values(shown.data.object_type_to_dfg);
+  const all = new Set(dfgs.flatMap((d) => Object.keys(d.activities)));
+  return [...all].filter((a) => !touched.has(a)).sort();
+}
+
+/** The engine-less fallback: the arcs' nodes (and the `isolated` activities) in one column, starts
+ *  first and ends last, with straight edges. */
+export function columnLayout(kept: DfgArc[], isolated: string[] = []): LaidDfg {
   const nodes = new Map<string, DfgGraphNode>();
   const endpoint = (id: string, group?: string): DfgGraphNode => {
     if (id === DFG_START_ID || id === DFG_END_ID) {
@@ -455,6 +512,10 @@ export function columnLayout(kept: DfgArc[]): LaidDfg {
     for (const n of [s, t]) if (!nodes.has(n.id)) nodes.set(n.id, n);
     return { key: a.key, source: s.id, target: t.id, group: a.group };
   });
+  for (const act of isolated) {
+    const n = endpoint(act);
+    if (!nodes.has(n.id)) nodes.set(n.id, n);
+  }
   const rank = (n: DfgGraphNode) => (n.kind === "start" ? 0 : n.kind === "activity" ? 1 : 2);
   const ordered = [...nodes.values()].sort((a, b) => rank(a) - rank(b));
   const sizes = ordered.map((n) => (n.kind === "activity" ? activitySize(n.name) : TERMINAL_SIZE));

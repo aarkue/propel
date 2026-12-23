@@ -51,7 +51,7 @@ export function EventLogEditorPanel(props: IDockviewPanelProps) {
     <EventLogEditor
       model={model}
       onChange={setModel}
-      actions={
+      toolbarEnd={
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>

@@ -73,7 +73,7 @@ const sample: LogAlignments = {
       tau: { sync_fires: 0, model_fires: 40 },
       // d intentionally absent -> dimmed (never fired)
     },
-    log_move_counts: { "send reminder": 40, escalate: 7 },
+    log_move_counts: { "send reminder": 40, decide: 12, escalate: 7 },
   },
 };
 

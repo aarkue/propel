@@ -81,6 +81,28 @@ export interface OptionMenuProps<T extends string> {
   options: Option<T>[];
   onChange: (v: T) => void;
   disabled?: boolean;
+  /** Show the label and current value as plain text, without the menu. Default false. */
+  readOnly?: boolean;
+}
+
+/** A setting's label and current value as plain text, for a view whose host owns the setting. */
+export function ReadOnlyValue({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <span className="r4pm-readonly-value">
+      <span style={{ color: "var(--gray-10)" }}>{label}</span>
+      <span
+        style={{
+          color: "var(--gray-12)",
+          fontWeight: 500,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 4,
+        }}
+      >
+        {value}
+      </span>
+    </span>
+  );
 }
 
 /**
@@ -93,8 +115,22 @@ export function OptionMenu<T extends string>({
   options,
   onChange,
   disabled,
+  readOnly,
 }: OptionMenuProps<T>) {
   const current = options.find((o) => o.value === value);
+  if (readOnly) {
+    return (
+      <ReadOnlyValue
+        label={label}
+        value={
+          <>
+            {current?.icon}
+            {current?.label ?? value}
+          </>
+        }
+      />
+    );
+  }
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger disabled={disabled}>
@@ -285,6 +321,8 @@ export interface SegmentedProps<T extends string> {
   wrap?: boolean;
   tooltipSide?: "top" | "right" | "bottom" | "left";
   disabled?: boolean;
+  /** Show `aria-label` and the current option as plain text, without the items. Default false. */
+  readOnly?: boolean;
   "aria-label"?: string;
 }
 
@@ -302,8 +340,23 @@ export function Segmented<T extends string>({
   wrap,
   tooltipSide = "top",
   disabled,
+  readOnly,
   "aria-label": ariaLabel,
 }: SegmentedProps<T>) {
+  if (readOnly) {
+    const current = options.find((o) => o.value === value);
+    return (
+      <ReadOnlyValue
+        label={ariaLabel ?? ""}
+        value={
+          <>
+            {current?.icon}
+            {current?.label ?? value}
+          </>
+        }
+      />
+    );
+  }
   return (
     <div
       role="toolbar"

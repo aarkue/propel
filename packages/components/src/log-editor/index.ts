@@ -1,5 +1,17 @@
-export { EventLogEditor, type EventLogEditorProps } from "./EventLogEditor";
-export { OcelEditor, type OcelEditorProps } from "./OcelEditor";
+export {
+  DEFAULT_EVENT_LOG_EDITOR_CONTROLS,
+  EventLogEditor,
+  type EventLogEditorControls,
+  type EventLogEditorProps,
+  type EventLogEditorView,
+} from "./EventLogEditor";
+export {
+  DEFAULT_OCEL_EDITOR_CONTROLS,
+  OcelEditor,
+  type OcelEditorControls,
+  type OcelEditorProps,
+  type OcelEditorView,
+} from "./OcelEditor";
 export { EditableGrid, type GridColumn, type GridRowModel } from "./EditableGrid";
 export {
   EMPTY_OCEL,

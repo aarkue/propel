@@ -93,7 +93,7 @@ export function ObjectAttributeChangesPanel({
                 {committedId && changesQuery.isPending && <LoadingState label="loading chart" />}
                 {changesQuery.data && (
                   <Suspense fallback={<LoadingState label="loading chart" />}>
-                    <ObjectAttributeChangesChart data={changesQuery.data} objectID={committedId} />
+                    <ObjectAttributeChangesChart data={changesQuery.data} objectId={committedId} />
                   </Suspense>
                 )}
               </div>

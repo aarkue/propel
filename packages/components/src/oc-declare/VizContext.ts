@@ -1,8 +1,14 @@
 import { createContext, useContext } from "react";
 import type { ViolationBadge } from "./viz-layout";
 
-/** Resolve a name (activity or object type) to a hex color. */
-export type ColorResolver = (name: string, mode?: "normal" | "foreground" | "light" | "surface") => string;
+/** Resolve a name (activity or object type) to a hex color, in the shade `mode` (default
+ *  `"normal"`). Unlike the scope-based `ColorResolver` of `ViewerConfig`, it is bound to one scope
+ *  and must return a color. */
+export type ShadedColorResolver = (
+  name: string,
+  mode?: "normal" | "foreground" | "light" | "surface",
+) => string;
+export type ColorResolver = ShadedColorResolver;
 
 interface VizContextValue {
   /** Resolver for activity colors, provided by the host app (e.g. a persisted store). */

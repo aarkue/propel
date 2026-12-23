@@ -22,15 +22,18 @@ import {
 } from "react-icons/fa";
 import { GiElephant } from "react-icons/gi";
 import { PiCircle, PiCircleFill, PiCircleHalfFill } from "react-icons/pi";
-import { useViewerConfig } from "./viewer/viewer-config";
+import { useViewerConfig, type ViewerConfig } from "./viewer/viewer-config";
+import type { ControlsProps } from "./viewer/loadable";
+import { isFixedControl, useControls } from "./viewer/view-state";
 import { useRegisterExport, type VectorExportSource } from "./viewer/export";
 import { ActivityChip, layoutActivityPills, renderActivityPillsSvg } from "./shared/ActivitySequence";
 import { serializeSvg, SVG_NS, svgEl } from "./dfg/util/svg-export";
 
-// Local view-model mirroring the generated @r4pm/client TraceVariants type.
+/** Local view-model of the generated `@r4pm/client` `TraceVariants` (which also carries an
+ *  `act_to_index` the view does not need). */
 export interface TraceVariants {
   activities: string[];
-  act_to_index: Record<string, number>;
+  /** Each variant as its activity indices into `activities`, with its number of traces. */
   traces: [number[], number][];
 }
 
@@ -334,22 +337,40 @@ function SelectionStatsBar({
   );
 }
 
-// Not a ViewerProps: takes pre-computed variant stats, not a single `data` blob.
-export interface LogVariantsProps {
+/** The selection and search of the variant list. Also its view-state keys. */
+export interface LogVariantsControls {
+  /** Checked variants, as indices into `variants.traces`. Default none. */
+  selected: number[];
+  /** The activity search (every word must match an activity of the variant). Default "". */
+  search: string;
+}
+
+export const DEFAULT_LOG_VARIANTS_CONTROLS: LogVariantsControls = { selected: [], search: "" };
+
+/** Props of {@link LogVariants}. Not a ViewerProps: takes pre-computed variant stats, not a single
+ *  `data` blob. View-state keys: `selected`, `search`. One `ViewStateProvider` serves one view. */
+export interface LogVariantsProps extends ControlsProps<LogVariantsControls> {
   /** Distinct trace variants of the log (from `get_log_trace_variants`). */
   variants: TraceVariants;
-  /** Total number of traces in the log (drives "% of cases"). */
-  numTraces: number;
-  /** Total number of events in the log (drives selection aggregates). */
-  numEvents: number;
+  /** Total number of traces in the log (drives "% of cases"). Default: the sum of the variants'
+   *  counts. Pass it when `variants` is a filtered subset of the log. */
+  numTraces?: number;
+  /** Total number of events in the log (drives selection aggregates). Default: the sum of each
+   *  variant's count times its length. Pass it when `variants` is a filtered subset. */
+  numEvents?: number;
   /** Optional callback when a single activity badge is clicked (drill into one
    *  activity, e.g. send-to-transforms). For the multi-variant checkbox
    *  selection, use {@link onSelectionChange} instead. */
   onSelectActivity?: (activity: string) => void;
+  /** Called on an activity badge click too, with scope `"activity"`. Defaults to
+   *  `ViewerConfig.onSelect`. */
+  onSelect?: ViewerConfig["onSelect"];
+  /** Variants shown at first and added per "Show more". Default 25. */
+  pageSize?: number;
   /**
-   * Optional callback emitting a variant-filter intent. The host turns this
-   * into a `FilterVariants` transform ({@link KeepOrRemove} + `variants`); the
-   * viewer only emits the selected variant indices and the requested mode.
+   * Optional callback emitting a variant-filter intent, e.g., for the host to turn into a
+   * variant filter (keep or remove the given variants); the viewer only emits the selected
+   * variant indices and the requested mode.
    */
   onFilterVariants?: (sel: { variantIndices: number[]; mode: "keep" | "exclude" }) => void;
   /**
@@ -360,13 +381,8 @@ export interface LogVariantsProps {
    * aggregates across the selected variants.
    */
   onSelectionChange?: (sel: { variantIndices: number[]; traceCount: number; eventCount: number }) => void;
-  /**
-   * Optional initial checkbox selection (variant indices). Seeds the selection
-   * on mount only; the component owns selection state afterwards. Hosts that
-   * persist a selection (e.g. a FilterVariants transform editor) pass it here
-   * and remount via `key` when the underlying log changes.
-   */
-  initialSelectedVariantIndices?: number[];
+  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */
+  exportKey?: string;
 }
 
 /**
@@ -383,23 +399,54 @@ export function LogVariants({
   onSelectActivity,
   onFilterVariants,
   onSelectionChange,
-  initialSelectedVariantIndices,
+  onSelect: onSelectProp,
+  pageSize = PAGE_SIZE,
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
+  exportKey,
 }: LogVariantsProps) {
-  const { colorOf } = useViewerConfig({});
+  const { colorOf, onSelect } = useViewerConfig({ onSelect: onSelectProp });
   const activityColorOf = (a: string) => colorOf?.("activity", a) ?? "#888888";
-
-  const [search, setSearch] = useState("");
-  const [selectedIdx, setSelectedIdx] = useState<Set<number>>(
-    () => new Set(initialSelectedVariantIndices ?? []),
+  const [controls, set] = useControls(DEFAULT_LOG_VARIANTS_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const { search } = controls;
+  const setSearch = (search: string) => set({ search });
+  const searchFixed = isFixedControl(controlled, onControlsChange, "search");
+  // A selection kept in the view state may come from another log.
+  const numVariants = variants.traces.length;
+  const selectedIdx = useMemo(
+    () => new Set(controls.selected.filter((i) => i < numVariants)),
+    [controls.selected, numVariants],
   );
+  const setSelectedIdx = (next: Set<number> | ((prev: Set<number>) => Set<number>)) =>
+    set((prev) => ({
+      selected: [...(typeof next === "function" ? next(new Set(prev.selected)) : next)].sort((a, b) => a - b),
+    }));
+  const clickActivity =
+    onSelectActivity || onSelect
+      ? (activity: string) => {
+          onSelectActivity?.(activity);
+          onSelect?.({ scope: "activity", key: activity });
+        }
+      : undefined;
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [visibleCount, setVisibleCount] = useState(pageSize);
   const [exportMaxRows, setExportMaxRows] = useState(15);
 
   const data = variants;
   const activities = variants.activities;
-  const totalTraces = numTraces;
-  const totalEvents = numEvents;
+  const totalTraces = useMemo(
+    () => numTraces ?? variants.traces.reduce((s, [, count]) => s + count, 0),
+    [numTraces, variants],
+  );
+  const totalEvents = useMemo(
+    () => numEvents ?? variants.traces.reduce((s, [indices, count]) => s + count * indices.length, 0),
+    [numEvents, variants],
+  );
 
   const maxActSize = activities
     ? activities.reduce((m, a) => Math.max(m, a.length), Number.NEGATIVE_INFINITY)
@@ -546,7 +593,7 @@ export function LogVariants({
     }),
     [exportMaxRows],
   );
-  useRegisterExport("log-variants", exportSource);
+  useRegisterExport(exportKey ?? "log-variants", exportSource);
 
   // Root sizes inline so it fills its container; inner layout uses Tailwind from the bundled stylesheet.
   return (
@@ -593,16 +640,17 @@ export function LogVariants({
                 size="2"
                 placeholder="Find variants by activity, e.g., payment penalty"
                 value={search}
+                readOnly={searchFixed}
                 onChange={(e) => {
                   setSearch(e.currentTarget.value);
-                  setVisibleCount(PAGE_SIZE);
+                  setVisibleCount(pageSize);
                 }}
                 className="!flex-1"
               >
                 <TextField.Slot>
                   <FaSearch />
                 </TextField.Slot>
-                {search && (
+                {search && !searchFixed && (
                   <TextField.Slot>
                     <IconButton size="1" variant="ghost" color="gray" onClick={() => setSearch("")}>
                       <FaTimes />
@@ -728,8 +776,8 @@ export function LogVariants({
                             {showLabels.map((activity, j) => (
                               <div
                                 key={`${j}-${activity}`}
-                                onClick={onSelectActivity ? () => onSelectActivity(activity) : undefined}
-                                style={onSelectActivity ? { cursor: "pointer" } : undefined}
+                                onClick={clickActivity ? () => clickActivity(activity) : undefined}
+                                style={clickActivity ? { cursor: "pointer" } : undefined}
                               >
                                 <ActivityChip
                                   activity={activity}
@@ -782,8 +830,8 @@ export function LogVariants({
 
               {filteredRows.length > visibleCount && (
                 <div className="flex justify-center mt-2">
-                  <Button size="1" variant="soft" onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}>
-                    Show {Math.min(PAGE_SIZE, filteredRows.length - visibleCount)} more
+                  <Button size="1" variant="soft" onClick={() => setVisibleCount((c) => c + pageSize)}>
+                    Show {Math.min(pageSize, filteredRows.length - visibleCount)} more
                   </Button>
                 </div>
               )}

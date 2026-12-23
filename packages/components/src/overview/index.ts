@@ -4,6 +4,7 @@ export * from "./ocel-health";
 export * from "./workload-calendar";
 export * from "./lifecycle-map";
 export * from "./execution-graph";
+export { executionGraphRequest } from "./execution-graph-layout";
 export * from "./object-lifelines";
 export * from "./ocel-overview";
 export * from "./path-schemas";

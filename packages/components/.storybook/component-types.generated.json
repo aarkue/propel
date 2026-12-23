@@ -1,10 +1,31 @@
 [
   {
+    "name": "ActivityChartControls",
+    "kind": "interface",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/activity-chart.tsx",
+    "code": "export interface ActivityChartControls {\n  /** How the counts are drawn. Default \"list\". */\n  chartType: ActivityChartType;\n  /** Fold activities under 1% of events into \"Other\". Default true. */\n  groupOther: boolean;\n}"
+  },
+  {
     "name": "ActivityChartProps",
     "kind": "interface",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/activity-chart.tsx",
-    "code": "export interface ActivityChartProps {\n  /** Raw per-activity event counts (activity name -> count). */\n  counts: Record<string, number>;\n  /** Total number of events in the log; drives the \"Group Other\" (<1%) fold and the % labels. */\n  numEvents: number;\n}"
+    "code": "/** View-state keys: `chartType`, `groupOther` (one ViewStateProvider serves one view). */\nexport interface ActivityChartProps extends ControlsProps<ActivityChartControls> {\n  /** Raw per-activity event counts (activity name -> count). */\n  counts: Record<string, number>;\n  /** Total number of events in the log; drives the \"Group Other\" (<1%) fold and the % labels.\n   *  Default: the sum of `counts`. */\n  numEvents?: number;\n}"
+  },
+  {
+    "name": "ActivityChartType",
+    "kind": "type",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/activity-chart.tsx",
+    "code": "export type ActivityChartType = \"vbar\" | \"hbar\" | \"pie\" | \"list\";"
+  },
+  {
+    "name": "ActivityChooserProps",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/inputs/choosers.tsx",
+    "code": "/** `counts`: how often each activity occurs, or only the names (then the picker sorts by name and\n *  shows no counts, bars or cutoff rail). */\nexport type ActivityChooserProps = { counts: Record<string, number> | string[] } & PickerPassthrough;"
   },
   {
     "name": "ActivityStatistics",
@@ -18,7 +39,7 @@
     "kind": "interface",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/events-per-time.tsx",
-    "code": "export interface AggregatedEventTimestamps {\n  events_per_timestamp: Record<string, Record<string, number>>;\n  activities: string[];\n}"
+    "code": "export interface AggregatedEventTimestamps {\n  /** Events per activity, by period start (ms, as a string key). */\n  events_per_timestamp: Record<string, Record<string, number>>;\n  /** The activities to stack. Default: every activity of `events_per_timestamp`. */\n  activities?: string[];\n}"
   },
   {
     "name": "AlignmentAggregate",
@@ -35,6 +56,13 @@
     "code": "export type AlignmentError =\n  | { SearchError: SearchError }\n  | { SyncProdNetConstructionFailed: SyncProdNetConstructionError };"
   },
   {
+    "name": "AlignmentListViewerProps",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/alignment-list.tsx",
+    "code": "export type AlignmentListViewerProps = ViewerProps<LogAlignments>;"
+  },
+  {
     "name": "AlignmentMove",
     "kind": "type",
     "entry": "@r4pm/components",
@@ -42,11 +70,39 @@
     "code": "export type AlignmentMove =\n  | { SyncMove: { transition: string; trace_event_index: number } }\n  | { ModelMove: { transition: string } }\n  | { LogMove: { trace_event_index: number } };"
   },
   {
+    "name": "AlignmentNetControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/alignment-net.tsx",
+    "code": "/** The analysis shown by the alignment net viewer. Also its view-state keys. */\nexport interface AlignmentNetControls {\n  /** Fitness colors transitions by deviation rate, \"variant\" replays one variant's alignment,\n   *  \"precision\" (with `precision` data) marks behavior the log never takes. Default\n   *  \"aggregated\". */\n  mode: AlignmentNetMode;\n  /** The replayed variant, an index into `variant_alignments`; null for the most frequent.\n   *  Default null. */\n  variant: number | null;\n}"
+  },
+  {
+    "name": "AlignmentNetMode",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/alignment-net.tsx",
+    "code": "export type AlignmentNetMode = \"aggregated\" | \"variant\" | \"precision\";"
+  },
+  {
+    "name": "AlignmentNetViewerProps",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/alignment-net.tsx",
+    "code": "/** Props of {@link AlignmentNetViewer}. The config (`colorOf`, `viz`, `onSelect`, ...) reaches the\n *  Petri net and the panels. View-state keys: `mode`, `variant`. One `ViewStateProvider` serves one\n *  view. */\nexport interface AlignmentNetViewerProps\n  extends ViewerProps<LogAlignments>,\n    ControlsProps<AlignmentNetControls> {\n  /** Show the side panel (mode switch, statistics, variant list). Default true. */\n  panel?: boolean;\n}"
+  },
+  {
     "name": "AlignmentResult",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/shared/alignment-types.ts",
     "code": "export interface AlignmentResult {\n  moves: AlignmentMove[];\n  cost: number;\n  states_visited: number;\n}"
+  },
+  {
+    "name": "AlignmentStripProps",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/shared/AlignmentStrip.tsx",
+    "code": "export interface AlignmentStripProps {\n  moves: ResolvedMove[];\n  /** Color of an activity. Defaults to the ambient `ViewerConfig` colorOf (scope \"activity\"). */\n  colorOf?: KeyColorResolver;\n  exportKey?: string;\n  variant?: AlignmentStyle;\n  singleLine?: boolean;\n}"
   },
   {
     "name": "AlignmentStyle",
@@ -68,6 +124,13 @@
     "entry": "@r4pm/components/petri",
     "file": "src/petri/editor/Editor.tsx",
     "code": "export type ArcData = ElementHandlers & {\n  weight?: number;\n  routing?: ArcRouting;\n  /** Label drawn at the arc midpoint (defaults to the weight when > 1). */\n  label?: string;\n  /** Extra class on the arc path, for CSS targeting. */\n  className?: string;\n  /** Highlight, dim or annotate the arc, on screen and in the exported image. */\n  elementStyle?: ElementStyle;\n  /** Consumer attribute: whether this arc is \"variable\" (OCPN), stored on the edge. */\n  variable?: boolean;\n};"
+  },
+  {
+    "name": "ArcFilter",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/arc-filter.ts",
+    "code": "/**\n * Picks the arcs a DFG view draws, given every arc of the source (an OC-DFG's grouped by object\n * type in `arc.group`), the edge slider's value `n` (arcs per group) and how often each activity\n * occurred. The edge counts and coverage are computed from what it returns.\n */\nexport type ArcFilter = (arcs: DfgArc[], n: number, activityCounts: Record<string, number>) => DfgArc[];"
   },
   {
     "name": "ArcInfo",
@@ -252,6 +315,20 @@
     "code": "export interface CardSelectorProps<T extends string> {\n  options: CardSelectorOption<T>[];\n  value: T;\n  onValueChange: (value: T) => void;\n  /** Rendered below the cards -- pair with `CardSelectorContent` to show the selected option's\n   *  own form, which is the pattern this component exists for. */\n  children?: ReactNode;\n  className?: string;\n  /** Cards per row at the widest breakpoint. Defaults to the option count, capped at 3. */\n  columns?: 1 | 2 | 3 | 4;\n  /** Heading per group key. A group with no entry here renders without a heading. */\n  groupLabels?: Record<string, string>;\n  /** \"1\" is the compact card for popovers and toolbars: smaller type, no radio circle, and the\n   *  icon in a tinted square that turns solid when selected. Defaults to \"2\". */\n  size?: \"1\" | \"2\";\n  /** Accessible name for the group. */\n  \"aria-label\"?: string;\n}"
   },
   {
+    "name": "CaseDurationChartProps",
+    "kind": "interface",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/case-duration.tsx",
+    "code": "/** Props of {@link CaseDurationChart}. View-state keys: `mode`, `scale`. One `ViewStateProvider`\n *  serves one view. */\nexport interface CaseDurationChartProps\n  extends ViewerProps<CaseDurations>,\n    ControlsProps<CaseDurationControls> {}"
+  },
+  {
+    "name": "CaseDurationControls",
+    "kind": "interface",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/case-duration.tsx",
+    "code": "/** The plot type and time axis of the case duration chart. Also its view-state keys. */\nexport interface CaseDurationControls {\n  /** Histogram, or the share of cases finished within a duration. Default \"histogram\". */\n  mode: \"histogram\" | \"ecdf\";\n  /** Default \"log\". */\n  scale: \"log\" | \"linear\";\n}"
+  },
+  {
     "name": "CaseDurations",
     "kind": "interface",
     "entry": "@r4pm/components/charts",
@@ -318,8 +395,8 @@
     "name": "ComparedArc",
     "kind": "interface",
     "entry": "@r4pm/components",
-    "file": "src/dfg/DfgDiff.tsx",
-    "code": "export interface ComparedArc {\n  kind: \"follows\" | \"start\" | \"end\";\n  from: string;\n  to: string;\n  a: number;\n  b: number;\n}"
+    "file": "src/dfg/compare.ts",
+    "code": "/** One arc of a {@link DfgComparison} with its occurrences on both sides. */\nexport interface ComparedArc {\n  /** `\"follows\"`: `from` directly followed by `to`. `\"start\"`: a case starts with `to`; `from`\n   *  must be `\"\"`. `\"end\"`: a case ends with `from`; `to` must be `\"\"`. */\n  kind: \"follows\" | \"start\" | \"end\";\n  from: string;\n  to: string;\n  /** Occurrences in A. */\n  a: number;\n  /** Occurrences in B. */\n  b: number;\n}"
   },
   {
     "name": "CompareOp",
@@ -371,6 +448,34 @@
     "code": "export interface ConstraintEdgeData {\n  arcType: RenderArcType;\n  counts: [number, number | null];\n  label: ConstraintLabel;\n  bundleIndex: number;\n  bundleTotal: number;\n  constraintIndex: number;\n  /** Evaluation result for this arc (fraction of violating situations), when evaluated. */\n  violation?: number;\n  /** For a merged EFEP/DFDP arc: the two underlying model-edge ids it stands for\n   *  (`forward` = EF/DF, `backward` = EP/DP). Absent on plain single arcs. */\n  pair?: { forward: string; backward: string };\n  /** Per-direction evaluation results for a collapsed arc (mirrors {@link pair}). */\n  pairViolation?: { forward?: number; backward?: number };\n  /** Routed polyline vertices, border to border and source first, drawn as a rounded polyline. */\n  routedPoints?: { x: number; y: number }[];\n  routedPath?: string;\n  /** Where the layout centred the text label (it may sit beside the line, clear of others). */\n  labelAnchor?: { x: number; y: number };\n  /** Node positions captured at layout time, used to detect drag and deform. */\n  layoutSourcePos?: { x: number; y: number };\n  layoutTargetPos?: { x: number; y: number };\n  [key: string]: unknown;\n}"
   },
   {
+    "name": "ControlsProps",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/viewer/loadable.tsx",
+    "code": "/** Typed controls of a view: each field given is controlled, each other one kept by the view (in\n *  the view state under a `ViewStateProvider`). */\nexport interface ControlsProps<C> {\n  /** Controlled fields; the others are kept by the view. */\n  controls?: Partial<C>;\n  /** Start values of fields that are not controlled, like `defaultValue` on an input. A value in\n   *  the view state takes precedence. Read on the first render only. */\n  defaultControls?: Partial<C>;\n  /** Called with the full state on every change, controlled fields included. */\n  onControlsChange?: (next: C) => void;\n}"
+  },
+  {
+    "name": "CoverageBarProps",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/shared/CoverageBar.tsx",
+    "code": "export interface CoverageBarProps {\n  /** Percentage in [0, 100]. */\n  value: number;\n  /** Text shown above the bar; defaults to `value` with two decimals and a percent sign. */\n  label?: string;\n}"
+  },
+  {
+    "name": "DataOrLoad",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/viewer/loadable.tsx",
+    "code": "/** The data of a view whose controls are engine parameters: computed by the host for the current\n *  controls (`data`), or fetched by the view (`load`). Exactly one of the two. */\nexport type DataOrLoad<D, C> =\n  | {\n      /** The result for the current controls. The host recomputes it on `onControlsChange`. */\n      data: D;\n      load?: never;\n    }\n  | {\n      data?: never;\n      /** Fetch the data; the view shows loading, error and retry itself, and keeps the last result\n       *  while a new one loads. Makes the engine parameters interactive, except fields pinned in\n       *  `controls` without `onControlsChange`. */\n      load: ViewLoader<D, C>;\n    };"
+  },
+  {
+    "name": "DatasetSelectorProps",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/inputs/choosers.tsx",
+    "code": "export interface DatasetSelectorProps {\n  datasets: Dataset[];\n  value: string | null;\n  onChange: (id: string) => void;\n  /** Compatible engine kinds; incompatible datasets show but are disabled. undefined = all. */\n  accept?: string[];\n  /** \"add/import data\" action; may return the new dataset id (sync or async) to auto-select it. */\n  onImport?: () => undefined | string | null | undefined | Promise<string | null | undefined>;\n  importLabel?: string;\n  /** External override for the per-kind chip color; falls back to the built-in map + stable hash. */\n  colorForKind?: (kind: string) => BadgeColor | undefined;\n  /** External override for the per-kind label; falls back to the built-in map + raw kind. */\n  labelForKind?: (kind: string) => string | undefined;\n  /** Show a filter box at the top of the dropdown. */\n  searchable?: boolean;\n}"
+  },
+  {
     "name": "DeclareEdge",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -417,7 +522,7 @@
     "kind": "type",
     "entry": "@r4pm/components",
     "file": "src/dfg/util/performance-types.ts",
-    "code": "/** Local copies of the `DfArcDuration`/`OcelDfPerformance` shapes, structurally assignable to the generated bindings, to avoid a `@r4pm/client` dependency. */\n\n/** Per-arc DF performance statistics (durations in milliseconds). */\nexport type DfArcDuration = {\n  source: string;\n  target: string;\n  count: number;\n  min_ms: number;\n  max_ms: number;\n  mean_ms: number;\n  median_ms: number;\n  p90_ms: number;\n};"
+    "code": "/** Local copies of the `DfArcDuration`/`OcelDfPerformance` shapes, structurally assignable to the generated bindings, to avoid a `@r4pm/client` dependency. */\n\n/** Per-arc DF performance statistics (durations in milliseconds). Every statistic is optional: a\n *  metric no arc has a value for is not offered in the picker, and an arc without a value for the\n *  shown metric is drawn unlabeled. */\nexport type DfArcDuration = {\n  source: string;\n  target: string;\n  /** Passages measured. Not drawn; the arc count comes from the DFG. */\n  count?: number;\n  min_ms?: number;\n  max_ms?: number;\n  mean_ms?: number;\n  median_ms?: number;\n  p90_ms?: number;\n};"
   },
   {
     "name": "Dfg",
@@ -427,18 +532,81 @@
     "code": "/** rust4pm `DirectlyFollowsGraph`. */\nexport interface Dfg {\n  activities: Record<string, number>;\n  directly_follows_relations: [[string, string], number][];\n  start_activities: Record<string, number>;\n  end_activities: Record<string, number>;\n}"
   },
   {
+    "name": "DfgArc",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/util/dfg-model.ts",
+    "code": "/** One edge of a (per object type) DFG: a directly-follows relation, or a start or end arc. */\nexport interface DfgArc {\n  key: string;\n  kind: DfgArcKind;\n  /** The source activity, {@link DFG_START_ID} for a start arc. */\n  from: string;\n  /** The target activity, {@link DFG_END_ID} for an end arc. */\n  to: string;\n  count: number;\n  /** The object type of an OC-DFG arc. The edge slider ranks arcs per group. */\n  group?: string;\n  duration?: DfgArcDuration;\n}"
+  },
+  {
+    "name": "DfgArcFilter",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/DfgGraph.tsx",
+    "code": "/** Which arcs a DFG view draws: \"connected\" (default) the edge slider's N most frequent per group\n *  plus the arcs that keep every shown activity on a path from start to end (see\n *  {@link connectedArcs}), \"top\" only the N most frequent, \"all\" every arc (no slider), or an\n *  {@link ArcFilter}. */\nexport type DfgArcFilter = \"top\" | \"connected\" | \"all\" | ArcFilter;"
+  },
+  {
+    "name": "DfgArcKind",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/util/dfg-model.ts",
+    "code": "export type DfgArcKind = \"follows\" | \"start\" | \"end\";"
+  },
+  {
     "name": "DfgComparison",
     "kind": "interface",
     "entry": "@r4pm/components",
-    "file": "src/dfg/DfgDiff.tsx",
-    "code": "export interface DfgComparison {\n  a_label: string;\n  b_label: string;\n  a_cases: number;\n  b_cases: number;\n  /** The case start that separates the periods, when comparing periods. */\n  split_ms?: number | null;\n  activities: { activity: string; a: number; b: number }[];\n  arcs: ComparedArc[];\n}"
+    "file": "src/dfg/compare.ts",
+    "code": "/** Two DFGs (logs or periods) to compare, as counts per side. */\nexport interface DfgComparison {\n  /** Name of side A, shown in the legend. */\n  a_label: string;\n  /** Name of side B, shown in the legend. */\n  b_label: string;\n  /** Cases in A. With both `a_cases` and `b_cases`, arcs compare by occurrences per case, so logs\n   *  of different size compare fairly; without them, by raw occurrences. */\n  a_cases?: number;\n  /** Cases in B. */\n  b_cases?: number;\n  /** The case start that separates the periods, when comparing periods. */\n  split_ms?: number | null;\n  /** Occurrences of each activity in A and in B. */\n  activities: { activity: string; a: number; b: number }[];\n  arcs: ComparedArc[];\n}"
+  },
+  {
+    "name": "DfgControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/controls.ts",
+    "code": "/** The user-adjustable state of a DFG view. Also its view-state keys (see `ViewStateProvider`). */\nexport interface DfgControls {\n  /** Layout flow. Default \"TB\". */\n  direction: LayoutDirection;\n  /** Arcs shown per object type (the edge slider); null picks a size that keeps the first view\n   *  readable (at most 25 arcs). Default null. */\n  edgeSlider: number | null;\n  /** What the arc labels show. One without a value for any arc falls back to the first available.\n   *  Default \"count\". */\n  metric: DfgMetric;\n}"
+  },
+  {
+    "name": "DfgCounts",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/normalize.ts",
+    "code": "/** Activities with their counts, or only their names. */\nexport type DfgCounts = Record<string, number> | string[];"
+  },
+  {
+    "name": "DfgDiffControls",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/controls.ts",
+    "code": "/** The user-adjustable state of the DFG comparison view. Also its view-state keys. */\nexport type DfgDiffControls = Pick<DfgControls, \"direction\" | \"edgeSlider\">;"
   },
   {
     "name": "DfgDiffViewerProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/dfg/DfgDiff.tsx",
-    "code": "export interface DfgDiffViewerProps extends ViewerProps<DfgComparison> {\n  /** A caveat shown under the summary. */\n  note?: ReactNode;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n}"
+    "code": "/** View-state keys ({@link DfgDiffControls}): `direction`, `edgeSlider`. One `ViewStateProvider`\n *  serves one view. */\nexport interface DfgDiffViewerProps extends ViewerProps<DfgComparison> {\n  /** A caveat shown at the bottom left of the canvas. */\n  note?: ReactNode;\n  /** Controlled fields of the view's state; every field left out is kept by the view. */\n  controls?: Partial<DfgDiffControls>;\n  /** Start values of the fields that are not controlled, like `defaultValue` on an input. A value\n   *  in the view state takes precedence. Read on the first render only. */\n  defaultControls?: Partial<DfgDiffControls>;\n  /** Called with the full state on every change, controlled fields included. */\n  onControlsChange?: (next: DfgDiffControls) => void;\n  /** Show the settings card (direction, edge slider). Default true. */\n  settings?: boolean;\n  /** Show the legend (the two sides, the arc colors). Default true. */\n  legend?: boolean;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n}"
+  },
+  {
+    "name": "DfgInput",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/normalize.ts",
+    "code": "/**\n * A DFG as a host may have it: with or without counts, and with or without start and end\n * activities. {@link normalizeDfg} turns it into a {@link Dfg}. The viewers draw counts only if\n * every count is given; otherwise they draw names and arcs only.\n */\nexport interface DfgInput {\n  /** Every activity, with its count or by name. Activities that only occur in a relation or as a\n   *  start or end are added. */\n  activities: DfgCounts;\n  directly_follows_relations: DfgRelationInput[];\n  /** Activities that start a case. Omit both start and end to draw no START/END terminals. */\n  start_activities?: DfgCounts;\n  /** Activities that end a case. */\n  end_activities?: DfgCounts;\n}"
+  },
+  {
+    "name": "DfgMetric",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/util/dfg-model.ts",
+    "code": "export type DfgMetric = \"count\" | \"pct_source\" | \"mean\" | \"median\" | \"p90\" | \"min\" | \"max\";"
+  },
+  {
+    "name": "DfgRelationInput",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/normalize.ts",
+    "code": "/** A directly-follows relation with its count, `[[from, to], count]`, or without, `[from, to]`. */\nexport type DfgRelationInput = [[string, string], number] | [string, string];"
   },
   {
     "name": "DfgSource",
@@ -452,7 +620,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/dfg/index.tsx",
-    "code": "/** Extra props for the case-centric DFG viewer. `performance` enables the frequency/performance toggle and duration heatmap; omit to show frequency only. */\nexport interface DFGViewerProps extends ViewerProps<Dfg> {\n  performance?: DfPerformance;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n}"
+    "code": "/** Extra props for the case-centric DFG viewer. `data` is a rust4pm {@link Dfg} or a\n *  {@link DfgInput}: names without counts draw every activity and arc unlabeled, with no edge\n *  slider. View-state keys ({@link DfgControls}): `direction`, `edgeSlider`, `metric`. One\n *  `ViewStateProvider` serves one view. */\nexport interface DFGViewerProps extends ViewerProps<Dfg | DfgInput>, DfgViewProps<DfgControls> {\n  /** Durations of the directly-follows arcs, matched by `source`/`target` (see\n   *  {@link DfPerformance}); arcs without an entry, and the start/end arcs, carry none. Enables the\n   *  frequency/performance toggle and the duration heatmap; omit to show frequency only. The arcs\n   *  start labeled by count (`controls.metric`). Clicking an activity calls `onSelect` with\n   *  scope `\"activity\"`. */\n  performance?: DfPerformance;\n}"
   },
   {
     "name": "DfPerformance",
@@ -504,6 +672,13 @@
     "code": "/** `start` is the engine's order: by first event timestamp. */\nexport type DottedChartCaseOrder = \"start\" | \"end\" | \"span\" | \"events\";"
   },
   {
+    "name": "DottedChartControls",
+    "kind": "interface",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/dotted-chart.tsx",
+    "code": "/** The settings of the dotted chart: the three axes (engine parameters, the host computes the dots\n *  for them) and how the chart draws them. Also its view-state keys. */\nexport interface DottedChartControls extends DottedChartAxisConfig {\n  /** Row order. \"end\" and \"span\" need a time x axis and fall back to \"start\". Default \"start\". */\n  caseOrder: DottedChartCaseOrder;\n  /** \"up\": the first rows in `caseOrder` at the bottom. Default \"up\". */\n  direction: \"up\" | \"down\";\n  /** Show the row labels. Default true. */\n  rowLabels: boolean;\n  /** Size the dots by how many are visible. Default true. */\n  autoDotSize: boolean;\n  /** Factor on the automatic dot size. Default 1. */\n  autoDotScale: number;\n  /** Dot diameter in px without `autoDotSize`. Default 3. */\n  markerSize: number;\n  /** Dot opacity in percent. Default 65. */\n  markerOpacity: number;\n  /** Hover tooltips on dots. Default false. */\n  hoverEnabled: boolean;\n}"
+  },
+  {
     "name": "DottedChartData",
     "kind": "interface",
     "entry": "@r4pm/components/charts",
@@ -526,10 +701,10 @@
   },
   {
     "name": "DottedChartProps",
-    "kind": "interface",
+    "kind": "type",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/dotted-chart.tsx",
-    "code": "export interface DottedChartProps {\n  /** Computed dots (`dots_per_color` + `y_values`). Undefined while loading. */\n  data?: DottedChartData;\n  loading?: boolean;\n  error?: unknown;\n  onRetry?: () => void;\n  /** Controlled axis selection (the viz `controls`). Defaults to Time/Case/Activity when omitted. */\n  controls?: DottedChartAxisConfig;\n  /** When provided, shows the axis \"Configure\" popover and reports changes here; omit to hide axis controls (e.g. no backend). */\n  onControlsChange?: (next: DottedChartAxisConfig) => void;\n  /** Optional bridge for downstream filtering (time-range selection). */\n  onSelect?: (s: { scope: string; key: string }) => void;\n  /** @deprecated The host panel shows the title. */\n  title?: string;\n}"
+    "code": "/** Props of {@link DottedChart}: the dots from the host (`data`, with its own `loading`, `error`\n *  and `onRetry`) or fetched by the chart (`load`). The axes are engine parameters: interactive\n *  with `onControlsChange` or `load` unless pinned in `controls` without `onControlsChange`, else\n *  plain text. The other {@link DottedChartControls} are interactive without a handler; one pinned\n *  without `onControlsChange` shows as a disabled widget. View-state keys: the fields of `DottedChartControls`. One\n *  `ViewStateProvider` serves one view. */\nexport type DottedChartProps = DottedChartBaseProps &\n  (\n    | {\n        /** Computed dots (`dots_per_color` + `y_values`). Undefined while loading. */\n        data?: DottedChartData;\n        loading?: boolean;\n        error?: unknown;\n        onRetry?: () => void;\n        load?: never;\n      }\n    | {\n        data?: never;\n        loading?: never;\n        error?: never;\n        onRetry?: never;\n        /** Fetch the dots for the axes (see `ViewLoader`). */\n        load: ViewLoader<DottedChartData, DottedChartControls>;\n      }\n  );"
   },
   {
     "name": "DraftKind",
@@ -579,6 +754,13 @@
     "entry": "@r4pm/components",
     "file": "src/viz/types.ts",
     "code": "/** How one edge was drawn: a border-to-border polyline, source first. */\nexport interface EdgeRoute {\n  kind: RouteKind;\n  points: Point[];\n  label_anchor?: Point | null;\n}"
+  },
+  {
+    "name": "EdgeRouting",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/viewer/viewer-config.tsx",
+    "code": "/** How rust4pm routes graph edges: straight diagonal segments or axis-aligned ones. */\nexport type EdgeRouting = \"diagonal\" | \"orthogonal\";"
   },
   {
     "name": "EdgeTemplate",
@@ -672,6 +854,13 @@
     "code": "export interface EmptyStateProps {\n  title: string;\n  description?: string;\n  /** Defaults to a tray glyph. Pass a sized react-icon for a domain-specific look. */\n  icon?: ReactNode;\n  /** Optional CTA, e.g. a \"Load OCEL\" button. */\n  action?: ReactNode;\n  className?: string;\n}"
   },
   {
+    "name": "EngineViewProps",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/viewer/loadable.tsx",
+    "code": "/** Props of a view whose controls are engine parameters (the host computes `data` for them, or the\n *  view fetches it through `load`). Their menus are interactive with `onControlsChange` or `load`,\n *  unless pinned in `controls` without `onControlsChange`; else they show the value as plain text. */\nexport type EngineViewProps<D, C> = Omit<ViewerProps<D>, \"data\"> & ControlsProps<C> & DataOrLoad<D, C>;"
+  },
+  {
     "name": "ErrorStateProps",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -700,11 +889,25 @@
     "code": "export interface EventEndpoint {\n  /**\n   * The event's type. Required under [`IdRendering::TypePrefixed`].\n   */\n  event_type?: ValueExpression | null;\n  /**\n   * Produces one text value from a row.\n   *\n   * Used by every position that becomes an identity: entity ids, relation endpoints, type names\n   * and qualifiers. Every variant propagates absence, so if any input has no\n   * [`Value::canonical_string`] the whole expression is `None` and the caller drops the row.\n   */\n  id:\n    | {\n        /**\n         * Column name.\n         */\n        column: string;\n        type: \"column\";\n      }\n    | {\n        type: \"constant\";\n        /**\n         * The value.\n         */\n        value: string;\n      }\n    | {\n        /**\n         * The template.\n         */\n        template: string;\n        type: \"template\";\n      }\n    | {\n        /**\n         * Parts, tried in order.\n         */\n        parts: ValueExpression[];\n        type: \"coalesce\";\n      };\n}"
   },
   {
+    "name": "EventLogEditorControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/log-editor/EventLogEditor.tsx",
+    "code": "/** The shown view of the EventLogEditor. Also its view-state key. */\nexport interface EventLogEditorControls {\n  /** Traces as activity chips, or the event and case tables. Default \"traces\". */\n  view: EventLogEditorView;\n}"
+  },
+  {
     "name": "EventLogEditorProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/log-editor/EventLogEditor.tsx",
-    "code": "export interface EventLogEditorProps {\n  model: EventLogModel;\n  onChange: (model: EventLogModel) => void;\n  /** Optional action bar rendered at the top-right (e.g. studio Save / Import). */\n  actions?: ReactNode;\n}"
+    "code": "/** Props of {@link EventLogEditor}. View-state key: `view`. One `ViewStateProvider` serves one view. */\nexport interface EventLogEditorProps extends ControlsProps<EventLogEditorControls> {\n  model: EventLogModel;\n  onChange: (model: EventLogModel) => void;\n  /** Extra UI at the end of the toolbar, e.g., Save or Import buttons. */\n  toolbarEnd?: ReactNode;\n  /** The views offered, in order; the switch is hidden with one. Default both. */\n  views?: EventLogEditorView[];\n}"
+  },
+  {
+    "name": "EventLogEditorView",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/log-editor/EventLogEditor.tsx",
+    "code": "export type EventLogEditorView = \"traces\" | \"table\";"
   },
   {
     "name": "EventLogModel",
@@ -732,7 +935,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/event-signatures.tsx",
-    "code": "export interface EventSignatures {\n  event_types: EventTypeSignatures[];\n  object_types: string[];\n}"
+    "code": "export interface EventSignatures {\n  event_types: EventTypeSignatures[];\n  /** The matrix columns. Default: every object type in `per_object_type`, sorted. */\n  object_types?: string[];\n}"
   },
   {
     "name": "EventSignaturesViewProps",
@@ -740,6 +943,20 @@
     "entry": "@r4pm/components",
     "file": "src/overview/event-signatures.tsx",
     "code": "export type EventSignaturesViewProps = ViewerProps<EventSignatures>;"
+  },
+  {
+    "name": "EventsPerTimeChartProps",
+    "kind": "interface",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/events-per-time.tsx",
+    "code": "/** Props of {@link EventsPerTimeChart}. View-state key: `mode`. One `ViewStateProvider` serves one\n *  view. */\nexport interface EventsPerTimeChartProps\n  extends ViewerProps<AggregatedEventTimestamps>,\n    ControlsProps<EventsPerTimeControls> {}"
+  },
+  {
+    "name": "EventsPerTimeControls",
+    "kind": "interface",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/events-per-time.tsx",
+    "code": "/** The bar mode of the events per time chart. Also its view-state keys. */\nexport interface EventsPerTimeControls {\n  /** Stacked per activity, or one bar per period. Default \"per-activity\". */\n  mode: \"per-activity\" | \"aggregated\";\n}"
   },
   {
     "name": "EventTypeSignatures",
@@ -767,21 +984,21 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/execution-graph.tsx",
-    "code": "export interface ExecutionGraph {\n  root: ExecutionObject;\n  objects: ExecutionObject[];\n  events: ExecutionEvent[];\n  edges: ExecutionEdge[];\n  /** More objects were reachable than the object limit allows. */\n  truncated: boolean;\n  /** The events of all objects in the graph, also those beyond the event limit. */\n  total_events: number;\n  layout: Layout;\n}"
+    "code": "/** One process execution (the engine's `get_execution_graph`). The view lays it out itself, with\n *  rust4pm through `ViewerConfig.viz`, else in plain columns. */\nexport interface ExecutionGraph {\n  root: ExecutionObject;\n  objects: ExecutionObject[];\n  /** Sorted by time. */\n  events: ExecutionEvent[];\n  /** `from` and `to` index `events`. */\n  edges: ExecutionEdge[];\n  /** More objects were reachable than the object limit allows. */\n  truncated: boolean;\n  /** The events of all objects in the graph, also those beyond the event limit. */\n  total_events: number;\n}"
   },
   {
     "name": "ExecutionGraphControls",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/execution-graph.tsx",
-    "code": "export interface ExecutionGraphControls {\n  /** The start object's type; null for the host's choice. */\n  objectType?: string | null;\n  /** The start object; null for the host's choice. */\n  objectId?: string | null;\n  /** How many relation hops from the start object the graph reaches. */\n  depth: number;\n  /** Long-lived types to include anyway. */\n  included?: string[];\n}"
+    "code": "export interface ExecutionGraphControls {\n  /** The start object's type; null for the host's choice. Default null. */\n  objectType: string | null;\n  /** The start object; null for the host's choice. Default null. */\n  objectId: string | null;\n  /** How many relation hops from the start object the graph reaches. Default 2. */\n  depth: number;\n  /** Long-lived types to include anyway. Default none. */\n  included: string[];\n}"
   },
   {
     "name": "ExecutionGraphViewProps",
-    "kind": "interface",
+    "kind": "type",
     "entry": "@r4pm/components",
     "file": "src/overview/execution-graph.tsx",
-    "code": "export interface ExecutionGraphViewProps extends ViewerProps<ExecutionGraph> {\n  /** The start object types to pick from, e.g., with their object counts as descriptions. */\n  objectTypeOptions: Option<string>[];\n  /** The objects of the start object type to pick from. */\n  objectOptions: Option<string>[];\n  /** Long-lived types (e.g., master data), left out unless in `controls.included`. */\n  longLived?: string[];\n  controls?: ExecutionGraphControls;\n  onControlsChange?: (next: ExecutionGraphControls) => void;\n}"
+    "code": "/** Props of {@link ExecutionGraphView}. All {@link ExecutionGraphControls} are engine parameters:\n *  the menus are interactive with `onControlsChange` or `load` unless pinned in `controls` without\n *  `onControlsChange`, else plain text. View-state keys:\n *  the fields of `ExecutionGraphControls`. One `ViewStateProvider` serves one view. */\nexport type ExecutionGraphViewProps = EngineViewProps<ExecutionGraph, ExecutionGraphControls> &\n  ExecutionGraphOptions;"
   },
   {
     "name": "ExecutionObject",
@@ -840,6 +1057,13 @@
     "code": "export interface FinalizeReport {\n  /**\n   * Repeated entity ids removed at finalize: a deferring sink's share of\n   * [`MappingStats::deduplicated`](super::report::MappingStats::deduplicated).\n   */\n  duplicates_removed: number;\n  /**\n   * Objects synthesized at finalize under `on_missing_endpoint: Create`, for deferred\n   * endpoints that turned out not to exist.\n   */\n  objects_created: number;\n  /**\n   * Relations written against a [`Resolution::Deferred`] endpoint that resolved to a real\n   * entity at finalize.\n   */\n  resolved_relations: number;\n  /**\n   * Relations whose deferred endpoint did not resolve. An eager sink counts these per mapping\n   * as [`DropReason::UnresolvedEndpoint`](super::report::DropReason::UnresolvedEndpoint).\n   */\n  unresolved_endpoints: number;\n}"
   },
   {
+    "name": "FitnessInput",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/fitness.tsx",
+    "code": "/** A {@link FitnessResult} with any field left out: the tile of a missing field is not shown. */\nexport type FitnessInput = Partial<FitnessResult>;"
+  },
+  {
     "name": "FitnessResult",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -854,11 +1078,25 @@
     "code": "/**\n * Props for the React Flow canvas of a graph view (`flowProps`), e.g., `minZoom`, `maxZoom`,\n * `panOnScroll` or `zoomOnDoubleClick`. They are applied after the view's own settings and replace\n * them. The view keeps its nodes, edges and their types.\n */\nexport type FlowProps<N extends Node = Node, E extends Edge = Edge> = Omit<\n  ReactFlowProps<N, E>,\n  \"nodes\" | \"edges\" | \"defaultNodes\" | \"defaultEdges\" | \"nodeTypes\" | \"edgeTypes\"\n>;"
   },
   {
+    "name": "FreqItem",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/inputs/selection.ts",
+    "code": "/** A picker row: a key and, optionally, how often it occurs. */\nexport type FreqItem = { key: string; count?: number };"
+  },
+  {
+    "name": "FreqItems",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/inputs/selection.ts",
+    "code": "/** Picker rows: items, a count per key, or names only. */\nexport type FreqItems = FreqItem[] | Record<string, number> | string[];"
+  },
+  {
     "name": "FrequencyPickerProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/inputs/FrequencyPicker.tsx",
-    "code": "export interface FrequencyPickerProps {\n  items: FreqItem[] | Record<string, number>;\n  value: Set<string>;\n  onChange: (next: Set<string>) => void;\n  mode?: \"multi\" | \"single\";\n  searchable?: boolean;\n  showBars?: boolean;\n  /** Show the draggable top-N cutoff rail. Turn off when items have no meaningful frequency. */\n  showCutoff?: boolean;\n  /** Show the per-row count number. Turn off for count-less items (name-only entities). */\n  showCounts?: boolean;\n  /** Row order. \"count\" (default) sorts by frequency desc; \"name\" sorts alphabetically -- use the\n   *  latter for count-less items, where a frequency order (and the cutoff rail) is meaningless. */\n  sort?: \"count\" | \"name\";\n  /** Scope passed to the shared colorOf resolver (e.g. \"activity\", \"objectType\"). */\n  scope?: string;\n  /** Override the color resolver; defaults to the shared ViewerConfig colorOf. */\n  colorOf?: ColorResolver;\n  emptyText?: string;\n  /** Focus the search box on mount (only when searchable). Off by default so embedded pickers\n   *  (e.g. inside a settings card) do not steal focus. */\n  autoFocus?: boolean;\n}"
+    "code": "export interface FrequencyPickerProps {\n  /** The rows: items with optional counts, a count per key, or names only. Without a count for\n   *  every item, `showCounts`, `showBars` and `showCutoff` default to false and `sort` to \"name\". */\n  items: FreqItems;\n  value: Set<string>;\n  onChange: (next: Set<string>) => void;\n  mode?: \"multi\" | \"single\";\n  searchable?: boolean;\n  showBars?: boolean;\n  /** Show the draggable top-N cutoff rail. Default: true if every item has a count. */\n  showCutoff?: boolean;\n  /** Show the per-row count number. Default: true if every item has a count. */\n  showCounts?: boolean;\n  /** Row order. \"count\" sorts by frequency desc, \"name\" alphabetically. Default: \"count\" if every\n   *  item has a count, else \"name\". */\n  sort?: \"count\" | \"name\";\n  /** Scope passed to the shared colorOf resolver (e.g. \"activity\", \"objectType\"). */\n  scope?: string;\n  /** Override the color resolver; defaults to the shared ViewerConfig colorOf. */\n  colorOf?: ColorResolver;\n  emptyText?: string;\n  /** Focus the search box on mount (only when searchable). Off by default so embedded pickers\n   *  (e.g. inside a settings card) do not steal focus. */\n  autoFocus?: boolean;\n}"
   },
   {
     "name": "GapDistribution",
@@ -914,7 +1152,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/ocel-health.tsx",
-    "code": "export interface HealthFinding {\n  check: string;\n  title: string;\n  /** The kind of issue and what it concerns, e.g., \"Imprecise time\". */\n  category: string;\n  description: string;\n  severity: HealthSeverity;\n  count: number;\n  examples: string[];\n  fixes: HealthFix[];\n}"
+    "code": "export interface HealthFinding {\n  check: string;\n  title: string;\n  /** The kind of issue and what it concerns, e.g., \"Imprecise time\". */\n  category: string;\n  description: string;\n  severity: HealthSeverity;\n  /** How many items the check flagged; 0 means the check passed. */\n  count: number;\n  /** Some of the flagged items, shown with \"and N more\" when fewer than `count`. Default: none. */\n  examples?: string[];\n  /** Ways to repair the finding. Default: none. */\n  fixes?: HealthFix[];\n}"
   },
   {
     "name": "HealthFix",
@@ -987,6 +1225,13 @@
     "code": "export interface JobProgressStripProps {\n  progress: JobProgressReport | null;\n  onCancel?: () => void;\n  units?: ProgressUnits;\n}"
   },
   {
+    "name": "JoinControls",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/viewer/loadable.tsx",
+    "code": "/** `A & B` for the state of a view that renders others on one view state; a key in both makes\n *  the type unusable, so a collision fails to compile. */\nexport type JoinControls<A, B> = [keyof A & keyof B] extends [never]\n  ? A & B\n  : { \"key collision\": keyof A & keyof B };"
+  },
+  {
     "name": "Journey",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -998,7 +1243,14 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/animation/ProcessMapAnimation.tsx",
-    "code": "export interface Journeys {\n  journeys: Journey[];\n  total: number;\n  min_ms: number;\n  max_ms: number;\n}"
+    "code": "export interface Journeys {\n  journeys: Journey[];\n  /** How many cases or objects the journeys are sampled from, shown as \"N of total\". Default:\n   *  `journeys.length` (not sampled). */\n  total?: number;\n  /** The earliest event time. Default: derived from the journeys. */\n  min_ms?: number;\n  /** The latest event time. Default: derived from the journeys. */\n  max_ms?: number;\n}"
+  },
+  {
+    "name": "KeyColorResolver",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/viewer/viewer-config.tsx",
+    "code": "/** A color callback bound to one scope: it gets the key only (an activity name or an object type;\n *  each prop says which) and returns a CSS color. Build one from a {@link ColorResolver} with\n *  `(key) => colorOf(\"activity\", key)`, or use `useColorOf(scope)` in a component. */\nexport type KeyColorResolver = (key: string) => string;"
   },
   {
     "name": "KindColor",
@@ -1008,11 +1260,25 @@
     "code": "export type KindColor = NonNullable<ComponentProps<typeof Badge>[\"color\"]>;"
   },
   {
+    "name": "LaneWindow",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/oc-declare-explorer/model.ts",
+    "code": "export type LaneWindow = \"focus\" | \"all\";"
+  },
+  {
     "name": "Layout",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/viz/types.ts",
     "code": "/** A graphlay layout: one placement per graph node and one route per edge, in graph order. */\nexport interface Layout {\n  bounds: Rect;\n  nodes: Placement[];\n  edges: EdgeRoute[];\n  layer_count: number;\n  reversed: number[];\n  stats: { dummy_count: number };\n  junctions?: Point[];\n  lanes?: { group?: number | null; rect: Rect }[];\n}"
+  },
+  {
+    "name": "LayoutDirection",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/viewer/viewer-config.tsx",
+    "code": "/** Flow direction of a laid-out graph: top to bottom or left to right. */\nexport type LayoutDirection = \"TB\" | \"LR\";"
   },
   {
     "name": "LeafData",
@@ -1075,7 +1341,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/object-lifelines.tsx",
-    "code": "export interface Lifelines {\n  lifelines: Lifeline[];\n  events: LifelineEvent[];\n  total: number;\n}"
+    "code": "export interface Lifelines {\n  lifelines: Lifeline[];\n  events: LifelineEvent[];\n  /** How many objects the loaded window was taken from, shown as \"of N\". Without it, no hint. */\n  total?: number;\n}"
   },
   {
     "name": "LifelinesWindow",
@@ -1103,7 +1369,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/shared/alignment-types.ts",
-    "code": "export interface LogAlignments {\n  net: PetriNet;\n  variant_alignments: VariantAlignmentResult[];\n  fitness?: FitnessResult | null;\n  aggregated: AlignmentAggregate;\n  precision?: PrecisionSummary | null;\n}"
+    "code": "export interface LogAlignments {\n  net: PetriNet;\n  variant_alignments: VariantAlignmentResult[];\n  fitness?: FitnessResult | null;\n  /** Moves per transition and log moves per activity over all variants. Default: derived from\n   *  `variant_alignments` (see {@link aggregateAlignments}). */\n  aggregated?: AlignmentAggregate | null;\n  precision?: PrecisionSummary | null;\n}"
   },
   {
     "name": "LogGlobals",
@@ -1117,7 +1383,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/log-overview.tsx",
-    "code": "export interface LogHealth {\n  num_cases: number;\n  num_events: number;\n  findings: OcelHealth[\"findings\"];\n}"
+    "code": "/** The engine's `get_log_health` result: the checks and the size they count against. */\nexport interface LogHealth {\n  num_cases: number;\n  num_events: number;\n  findings: OcelHealth[\"findings\"];\n}"
   },
   {
     "name": "LogJson",
@@ -1134,11 +1400,18 @@
     "code": "/** Loose form of the backend log, matching the generated `EventLogInput` (optional arrays). */\nexport interface LogJsonIn {\n  traces?: Array<{\n    caseId: string;\n    events?: Array<{\n      activity: string;\n      time: string;\n      attributes?: Array<{ name: string; type: string; value: string }>;\n    }>;\n    attributes?: Array<{ name: string; type: string; value: string }>;\n  }>;\n}"
   },
   {
+    "name": "LogMetadataCardProps",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/shared/LogMetadataCard.tsx",
+    "code": "export interface LogMetadataCardProps {\n  globals?: LogGlobals;\n}"
+  },
+  {
     "name": "LogOverview",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/log-overview.tsx",
-    "code": "export interface LogOverview {\n  num_cases: number;\n  num_events: number;\n  num_activities: number;\n  num_variants: number;\n  start_ms?: number | null;\n  end_ms?: number | null;\n  median_case_duration_ms?: number | null;\n  p90_case_duration_ms?: number | null;\n  top_variants: { activities: string[]; cases: number }[];\n  activities: [string, number][];\n  throughput: LogThroughput;\n  health: LogHealth;\n}"
+    "code": "export interface LogOverview {\n  num_cases: number;\n  num_events: number;\n  num_activities: number;\n  num_variants: number;\n  start_ms?: number | null;\n  end_ms?: number | null;\n  median_case_duration_ms?: number | null;\n  p90_case_duration_ms?: number | null;\n  top_variants: { activities: string[]; cases: number }[];\n  activities: [string, number][];\n  /** Cases started and finished per period. Without it, the throughput section is left out. */\n  throughput?: LogThroughput | null;\n  /** The health check; only its findings are read (the size is this overview's). Without it, the\n   *  data quality metric is left out. A {@link LogHealth} can be passed as is. */\n  health?: Pick<LogHealth, \"findings\"> | null;\n}"
   },
   {
     "name": "LogOverviewBoardProps",
@@ -1162,11 +1435,18 @@
     "code": "export interface LogThroughput {\n  bin_starts_ms: number[];\n  bin_width_ms: number;\n  started: number[];\n  finished: number[];\n  median_duration_ms: (number | null)[];\n}"
   },
   {
+    "name": "LogVariantsControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/log-variants.tsx",
+    "code": "/** The selection and search of the variant list. Also its view-state keys. */\nexport interface LogVariantsControls {\n  /** Checked variants, as indices into `variants.traces`. Default none. */\n  selected: number[];\n  /** The activity search (every word must match an activity of the variant). Default \"\". */\n  search: string;\n}"
+  },
+  {
     "name": "LogVariantsProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/log-variants.tsx",
-    "code": "export interface LogVariantsProps {\n  /** Distinct trace variants of the log (from `get_log_trace_variants`). */\n  variants: TraceVariants;\n  /** Total number of traces in the log (drives \"% of cases\"). */\n  numTraces: number;\n  /** Total number of events in the log (drives selection aggregates). */\n  numEvents: number;\n  /** Optional callback when a single activity badge is clicked (drill into one\n   *  activity, e.g. send-to-transforms). For the multi-variant checkbox\n   *  selection, use {@link onSelectionChange} instead. */\n  onSelectActivity?: (activity: string) => void;\n  /**\n   * Optional callback emitting a variant-filter intent. The host turns this\n   * into a `FilterVariants` transform ({@link KeepOrRemove} + `variants`); the\n   * viewer only emits the selected variant indices and the requested mode.\n   */\n  onFilterVariants?: (sel: { variantIndices: number[]; mode: \"keep\" | \"exclude\" }) => void;\n  /**\n   * Optional callback fired whenever the checkbox selection changes, reporting\n   * the current selection (independent of any keep/exclude action). Lets the\n   * host react to \"which variants/traces are selected\": cross-highlight,\n   * send-to-transforms, inspect, etc. `traceCount`/`eventCount` are the\n   * aggregates across the selected variants.\n   */\n  onSelectionChange?: (sel: { variantIndices: number[]; traceCount: number; eventCount: number }) => void;\n  /**\n   * Optional initial checkbox selection (variant indices). Seeds the selection\n   * on mount only; the component owns selection state afterwards. Hosts that\n   * persist a selection (e.g. a FilterVariants transform editor) pass it here\n   * and remount via `key` when the underlying log changes.\n   */\n  initialSelectedVariantIndices?: number[];\n}"
+    "code": "/** Props of {@link LogVariants}. Not a ViewerProps: takes pre-computed variant stats, not a single\n *  `data` blob. View-state keys: `selected`, `search`. One `ViewStateProvider` serves one view. */\nexport interface LogVariantsProps extends ControlsProps<LogVariantsControls> {\n  /** Distinct trace variants of the log (from `get_log_trace_variants`). */\n  variants: TraceVariants;\n  /** Total number of traces in the log (drives \"% of cases\"). Default: the sum of the variants'\n   *  counts. Pass it when `variants` is a filtered subset of the log. */\n  numTraces?: number;\n  /** Total number of events in the log (drives selection aggregates). Default: the sum of each\n   *  variant's count times its length. Pass it when `variants` is a filtered subset. */\n  numEvents?: number;\n  /** Optional callback when a single activity badge is clicked (drill into one\n   *  activity, e.g. send-to-transforms). For the multi-variant checkbox\n   *  selection, use {@link onSelectionChange} instead. */\n  onSelectActivity?: (activity: string) => void;\n  /** Called on an activity badge click too, with scope `\"activity\"`. Defaults to\n   *  `ViewerConfig.onSelect`. */\n  onSelect?: ViewerConfig[\"onSelect\"];\n  /** Variants shown at first and added per \"Show more\". Default 25. */\n  pageSize?: number;\n  /**\n   * Optional callback emitting a variant-filter intent, e.g., for the host to turn into a\n   * variant filter (keep or remove the given variants); the viewer only emits the selected\n   * variant indices and the requested mode.\n   */\n  onFilterVariants?: (sel: { variantIndices: number[]; mode: \"keep\" | \"exclude\" }) => void;\n  /**\n   * Optional callback fired whenever the checkbox selection changes, reporting\n   * the current selection (independent of any keep/exclude action). Lets the\n   * host react to \"which variants/traces are selected\": cross-highlight,\n   * send-to-transforms, inspect, etc. `traceCount`/`eventCount` are the\n   * aggregates across the selected variants.\n   */\n  onSelectionChange?: (sel: { variantIndices: number[]; traceCount: number; eventCount: number }) => void;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n}"
   },
   {
     "name": "Mapping",
@@ -1278,14 +1558,14 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/animation/PetriNetAnimation.tsx",
-    "code": "export interface NetFiring {\n  transition: number;\n  time: number;\n  sync: boolean;\n}"
+    "code": "/** One transition firing of a replayed case. */\nexport interface NetFiring {\n  /** Index into `net.transitions`. */\n  transition: number;\n  /** When it fired, in ms. */\n  time: number;\n  /** Matches an event of the case (synchronous move); false for a model-only move. Silent\n   *  transitions draw as fitting either way. */\n  sync: boolean;\n}"
   },
   {
     "name": "NetReplay",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/animation/PetriNetAnimation.tsx",
-    "code": "export interface NetReplay {\n  journeys: { firings: NetFiring[]; log_moves: [string, number][] }[];\n  total: number;\n  unaligned: number;\n  min_ms: number;\n  max_ms: number;\n}"
+    "code": "/** The cases of a log replayed on a Petri net through their alignments. */\nexport interface NetReplay {\n  /** One entry per replayed case: its firings in time order, and its log moves (events the net\n   *  could not follow) as `[activity, time in ms]`. */\n  journeys: { firings: NetFiring[]; log_moves: [string, number][] }[];\n  /** Cases of the log, including the `unaligned` ones. Not shown by the view. */\n  total: number;\n  /** Cases without an alignment, which are not replayed. */\n  unaligned: number;\n  /** Start of the animated time range, in ms. */\n  min_ms: number;\n  /** End of the animated time range, in ms. */\n  max_ms: number;\n}"
   },
   {
     "name": "Node",
@@ -1323,6 +1603,20 @@
     "code": "export type NodeOp =\n  | {\n      /**\n       * Source id, resolved to a connection at execution time.\n       */\n      source_id: string;\n      /**\n       * Table name.\n       */\n      table: string;\n      type: \"source\";\n    }\n  | {\n      /**\n       * The condition.\n       */\n      condition: Predicate;\n      /**\n       * Input node id.\n       */\n      input: string;\n      type: \"filter\";\n    }\n  | {\n      /**\n       * Left input node id.\n       */\n      left: string;\n      /**\n       * Column pairs, as `(left column, right column)`.\n       */\n      on: [string, string][];\n      /**\n       * Right input node id.\n       */\n      right: string;\n      type: \"join\";\n    }\n  | {\n      /**\n       * Input node ids.\n       */\n      inputs: string[];\n      type: \"union\";\n    };"
   },
   {
+    "name": "NormalizedDfg",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/normalize.ts",
+    "code": "/** A normalized DFG. `counted` is false if any count was missing in the input; then every count\n *  in `dfg` is 0 and should not be shown. */\nexport interface NormalizedDfg {\n  dfg: Dfg;\n  counted: boolean;\n}"
+  },
+  {
+    "name": "NormalizedOcDfg",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/normalize.ts",
+    "code": "/** A normalized OC-DFG. `counted` is true only if every object type's DFG had all its counts. */\nexport interface NormalizedOcDfg {\n  ocdfg: OcDfg;\n  counted: boolean;\n}"
+  },
+  {
     "name": "NumberOfTracesAndEvents",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -1341,35 +1635,63 @@
     "kind": "interface",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/object-attribute-changes.tsx",
-    "code": "export interface ObjectAttributeChangesChartProps {\n  /** One object's attribute changes over time (from `get_object_attribute_changes`). */\n  data: ObjectAttributeChanges;\n  /** The object id being plotted (shown in the title). */\n  objectID: string;\n}"
+    "code": "export interface ObjectAttributeChangesChartProps {\n  /** One object's attribute changes over time (from `get_object_attribute_changes`). */\n  data: ObjectAttributeChanges;\n  /** The object id being plotted (shown in the title). */\n  objectId: string;\n}"
+  },
+  {
+    "name": "ObjectCentricPetriNetSimulatorControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/object-centric-petri-net-simulator.tsx",
+    "code": "/** The state of the object-centric token game. Both fields are transient: controllable, but never\n *  kept in the view state. */\nexport interface ObjectCentricPetriNetSimulatorControls {\n  /** Token (object) ids per place id; null for the initial marking. Default null. */\n  marking: Record<string, string[]> | null;\n  /** The steps fired so far; null for none. Default null. */\n  trace: OcSequenceStep[] | null;\n}"
   },
   {
     "name": "ObjectCentricPetriNetSimulatorProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/object-centric-petri-net-simulator.tsx",
-    "code": "export interface ObjectCentricPetriNetSimulatorProps extends ViewerProps<Ocpn> {\n  /** Decide which tokens fire together; defaults to consume-all on variable arcs. */\n  fire?: OcpnFireGuard;\n  /** Explicit, meaningful initial token ids per place (overrides generated ids). */\n  initialTokens?: Record<string, string[]>;\n  /** Render a single token; defaults to a colored dot with a short id + tooltip. */\n  renderToken?: (id: string, objectType: string) => ReactNode;\n  /** When provided, a \"Save as OCEL\" button appears; called with the current trace so a host\n   *  can turn it into an object-centric event log. Kept out of the pure component. */\n  onSaveAsLog?: (trace: OcSequenceStep[]) => void;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n}"
+    "code": "/** `data` may omit the markings ({@link OcpnInput}); without an initial marking the net starts empty.\n *  A new `data` resets marking and trace. There is no forced firing: a firing consumes and produces\n *  concrete object ids, which a missing input token does not have. */\nexport interface ObjectCentricPetriNetSimulatorProps\n  extends ViewerProps<Ocpn | OcpnInput>,\n    ControlsProps<ObjectCentricPetriNetSimulatorControls> {\n  /** Called after each firing with the transition id and the marking it left. */\n  onFire?: (transitionId: string, marking: Record<string, string[]>) => void;\n  /** Settings of the React Flow canvas, merged over the simulator's own (`nodesDraggable: false`,\n   *  `zoomOnDoubleClick: false`; see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** Decide which tokens fire together; defaults to consume-all on variable arcs. */\n  fire?: OcpnFireGuard;\n  /** Explicit, meaningful initial token ids per place (overrides generated ids). */\n  initialTokens?: Record<string, string[]>;\n  /** Render a single token; defaults to a colored dot with a short id + tooltip. */\n  renderToken?: (id: string, objectType: string) => ReactNode;\n  /** When provided, a \"Save as OCEL\" button appears; called with the current trace so a host\n   *  can turn it into an object-centric event log. Kept out of the pure component. */\n  onSaveAsLog?: (trace: OcSequenceStep[]) => void;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n}"
   },
   {
     "name": "ObjectCentricPetriNetViewerProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/object-centric-petri-net.tsx",
-    "code": "/**\n * Object-centric Petri net viewer, drawn like rust4pm's `ocpn` export: places and arcs in their object\n * type's color (`ViewerConfig.colorOf`), variable arcs bold and dashed. Laid out and exported with\n * rust4pm's visualization (`ViewerConfig.viz`). The editable viewer is uncontrolled: it lays out\n * `data` on mount and reports edits via `onChange`.\n */\nexport interface ObjectCentricPetriNetViewerProps extends ViewerProps<Ocpn> {\n  editable?: boolean;\n  onChange?: (ocpn: Ocpn) => void;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n  /** Object types drawn in the transition of an activity, e.g., a Reflow mapping's non-flow types\n   *  (read-only view only). */\n  badges?: Record<string, OcpnBadge[]>;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n}"
+    "code": "/** Props of {@link ObjectCentricPetriNetViewer}. `data` may omit the markings ({@link OcpnInput}). */\nexport interface ObjectCentricPetriNetViewerProps extends ViewerProps<Ocpn | OcpnInput> {\n  /** Allow editing. The editable viewer is uncontrolled: it lays out `data` on mount and reports\n   *  edits via `onChange`. */\n  editable?: boolean;\n  /** Called with the serialized net after each edit. */\n  onChange?: (ocpn: Ocpn) => void;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n  /** Object types drawn in the transition of an activity, e.g., a Reflow mapping's non-flow types\n   *  (read-only view only). */\n  badges?: Record<string, OcpnBadge[]>;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** Show the object-type legend card. Default true. */\n  legend?: boolean;\n}"
+  },
+  {
+    "name": "ObjectCentricPetriNetWorkbenchControls",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/object-centric-petri-net-workbench.tsx",
+    "code": "/** The state of the OCPN workbench: its own fields plus the replay view's\n *  {@link ObjectCentricPetriNetSimulatorControls}. Also its view-state keys (`marking` and `trace`\n *  are transient). */\nexport type ObjectCentricPetriNetWorkbenchControls = JoinControls<\n  ObjectCentricPetriNetWorkbenchOwnControls,\n  ObjectCentricPetriNetSimulatorControls\n>;"
+  },
+  {
+    "name": "ObjectCentricPetriNetWorkbenchOwnControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/object-centric-petri-net-workbench.tsx",
+    "code": "/** The workbench's own state. */\nexport interface ObjectCentricPetriNetWorkbenchOwnControls {\n  /** Default \"view\". */\n  mode: OcpnMode;\n}"
   },
   {
     "name": "ObjectCentricPetriNetWorkbenchProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/object-centric-petri-net-workbench.tsx",
-    "code": "export interface ObjectCentricPetriNetWorkbenchProps extends ViewerProps<Ocpn> {\n  /** Mode shown on mount. Defaults to \"view\". */\n  initialMode?: OcpnMode;\n  /** Fired whenever the current (possibly edited) net changes. */\n  onNetChange?: (net: Ocpn) => void;\n  /** Host-supplied buttons (e.g. backend PNML export); receive the current net. */\n  toolbar?: (net: Ocpn) => ReactNode;\n  /** Host handler to turn a simulation trace into an OCEL. When set, the simulator shows a\n   *  \"Save as OCEL\" button. */\n  onSaveTraceAsLog?: (trace: OcSequenceStep[]) => void;\n  /** Object types drawn in the transitions of the view, by activity. */\n  badges?: Record<string, OcpnBadge[]>;\n}"
+    "code": "/** `data` may omit the markings ({@link OcpnInput}); edits are reported as a complete {@link Ocpn}.\n *  The viewer config (`colorOf`, `viz`, `onSelect`, ...), `flowProps` and `exportKey` reach the\n *  inner views. The replay view has no forced firing (see `ObjectCentricPetriNetSimulator`).\n *  View-state key: `mode`. One `ViewStateProvider` serves one view. */\nexport interface ObjectCentricPetriNetWorkbenchProps\n  extends ViewerProps<Ocpn | OcpnInput>,\n    ControlsProps<ObjectCentricPetriNetWorkbenchControls> {\n  /** The modes offered, in order; the mode switch is hidden with one. Default all three. */\n  modes?: OcpnMode[];\n  /** Fired whenever the current (possibly edited) net changes. */\n  onNetChange?: (net: Ocpn) => void;\n  /** Host-supplied buttons (e.g. a backend export); receive the current net. */\n  toolbar?: (net: Ocpn) => ReactNode;\n  /** Host handler to turn a simulation trace into an OCEL. When set, the simulator shows a\n   *  \"Save as OCEL\" button. */\n  onSaveTraceAsLog?: (trace: OcSequenceStep[]) => void;\n  /** Object types drawn in the transitions of the view, by activity. */\n  badges?: Record<string, OcpnBadge[]>;\n  /** Settings of the React Flow canvas of the inner views (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** Export-registry key of the inner views. */\n  exportKey?: string;\n}"
   },
   {
     "name": "ObjectCentricSequenceProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/shared/ObjectCentricSequence.tsx",
-    "code": "export interface ObjectCentricSequenceProps {\n  steps: OcSequenceStep[];\n  /** Object type -> color (hex). Defaults to the ambient `ViewerConfig` colorOf\n   *  (scope \"objectType\"), falling back to a stable hashed palette. */\n  colorOf?: (objectType: string) => string;\n  /** Activity name -> chevron-chip color. Defaults to the ambient `ViewerConfig` colorOf\n   *  (scope \"activity\"), falling back to a stable hashed palette. */\n  activityColorOf?: (activity: string) => string;\n  /** Render a single object chip instead of the default colored pill. */\n  renderObject?: (obj: OcSequenceObject, color: string) => ReactNode;\n  /** Show the object-type legend above the sequence. Default true. */\n  showLegend?: boolean;\n  /** Shown when there are no steps yet. */\n  emptyLabel?: ReactNode;\n}"
+    "code": "export interface ObjectCentricSequenceProps {\n  steps: OcSequenceStep[];\n  /** Object type -> color (hex). Defaults to the ambient `ViewerConfig` colorOf\n   *  (scope \"objectType\"), falling back to a stable hashed palette. */\n  colorOf?: KeyColorResolver;\n  /** Activity name -> chevron-chip color. Defaults to the ambient `ViewerConfig` colorOf\n   *  (scope \"activity\"), falling back to a stable hashed palette. */\n  activityColorOf?: (activity: string) => string;\n  /** Render a single object chip instead of the default colored pill. */\n  renderObject?: (obj: OcSequenceObject, color: string) => ReactNode;\n  /** Show the object-type legend above the sequence. Default true. */\n  showLegend?: boolean;\n  /** Shown when there are no steps yet. */\n  emptyLabel?: ReactNode;\n}"
+  },
+  {
+    "name": "ObjectChooserProps",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/inputs/choosers.tsx",
+    "code": "/** `involvement`: how many events an object takes part in. */\nexport type ObjectChooserProps = { objects: { id: string; involvement: number }[] } & PickerPassthrough;"
   },
   {
     "name": "ObjectEndpoint",
@@ -1390,14 +1712,14 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/object-lifelines.tsx",
-    "code": "export interface ObjectLifelinesControls {\n  /** Only objects of this type; null for a share of every type. */\n  objectType?: string | null;\n  window?: LifelinesWindow;\n}"
+    "code": "export interface ObjectLifelinesControls {\n  /** Only objects of this type; null for a share of every type. Default null. */\n  objectType: string | null;\n  /** Which objects the host loads. Default \"middle\". */\n  window: LifelinesWindow;\n}"
   },
   {
     "name": "ObjectLifelinesViewProps",
-    "kind": "interface",
+    "kind": "type",
     "entry": "@r4pm/components",
     "file": "src/overview/object-lifelines.tsx",
-    "code": "export interface ObjectLifelinesViewProps extends ViewerProps<Lifelines> {\n  /** The types the objects menu offers. */\n  objectTypes: string[];\n  controls?: ObjectLifelinesControls;\n  onControlsChange?: (next: ObjectLifelinesControls) => void;\n}"
+    "code": "/** Props of {@link ObjectLifelinesView}. Both {@link ObjectLifelinesControls} are engine\n *  parameters: the menus are interactive with `onControlsChange` or `load` unless pinned in\n *  `controls` without `onControlsChange`, else plain text.\n *  View-state keys: `objectType`, `window`. One `ViewStateProvider` serves one view. */\nexport type ObjectLifelinesViewProps = EngineViewProps<Lifelines, ObjectLifelinesControls> &\n  ObjectLifelinesOptions;"
   },
   {
     "name": "ObjectPopulation",
@@ -1421,6 +1743,13 @@
     "code": "export type ObjectTypeAssociation =\n  | {\n      object_type: string;\n      type: \"Simple\";\n    }\n  | {\n      first: string;\n      second: string;\n      reversed: boolean;\n      type: \"O2O\";\n    };"
   },
   {
+    "name": "ObjectTypeChooserProps",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/inputs/choosers.tsx",
+    "code": "/** `counts`: how many objects each type has, or only the names (see {@link ActivityChooserProps}). */\nexport type ObjectTypeChooserProps = { counts: Record<string, number> | string[] } & PickerPassthrough;"
+  },
+  {
     "name": "ObjectTypePopulation",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -1432,7 +1761,14 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/oc-declare/index.tsx",
-    "code": "export interface OCDeclareArc {\n  from: string;\n  to: string;\n  arc_type: \"AS\" | \"EF\" | \"EP\" | \"DF\" | \"DP\";\n  label: OCDeclareArcLabel;\n  counts: [number | null, number | null];\n}"
+    "code": "export interface OCDeclareArc {\n  from: string;\n  to: string;\n  arc_type: \"AS\" | \"EF\" | \"EP\" | \"DF\" | \"DP\";\n  label: OCDeclareArcLabel;\n  /** Min and max cardinality: how many target events each source event needs. `null` is unbounded;\n   *  `[0, 0]` negates the constraint. */\n  counts: [number | null, number | null];\n}"
+  },
+  {
+    "name": "OCDeclareArcInput",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/oc-declare/index.tsx",
+    "code": "/** An {@link OCDeclareArc} as a host may write it: `counts` defaults to `[null, null]` (no bounds)\n *  and each of `label.each`/`any`/`all` to `[]`. {@link normalizeOCDeclareArcs}\n *  fills them in. */\nexport interface OCDeclareArcInput {\n  from: string;\n  to: string;\n  arc_type: OCDeclareArc[\"arc_type\"];\n  label?: Partial<OCDeclareArcLabel>;\n  counts?: [number | null, number | null];\n}"
   },
   {
     "name": "OCDeclareArcLabel",
@@ -1442,6 +1778,20 @@
     "code": "export interface OCDeclareArcLabel {\n  each: ObjectTypeAssociation[];\n  any: ObjectTypeAssociation[];\n  all: ObjectTypeAssociation[];\n}"
   },
   {
+    "name": "OcDeclareControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/oc-declare/controls.ts",
+    "code": "/** The user-adjustable state of the OC-DECLARE view. Also its view-state keys (see\n *  `ViewStateProvider`). Lists, not sets, so the state stays JSON-safe. */\nexport interface OcDeclareControls {\n  /** Layout flow; \"TB\" fits narrow, page-shaped surfaces. Default \"LR\". */\n  direction: LayoutDirection;\n  /** Object involvement as text notation instead of dots. Default false. */\n  textLabels: boolean;\n  /** Constraint types (`AS`, `EF`, `EP`, `DF`, `DP`) left out. Default none. */\n  hiddenArcTypes: string[];\n  /** Object types whose involvement is left out. Default none. */\n  hiddenObjectTypes: string[];\n  /** Activities left out: `OCDeclareViewer` projects them away, `OCDeclareViz` hides their nodes.\n   *  Default none. */\n  hiddenActivities: string[];\n}"
+  },
+  {
+    "name": "OcDeclareFixedControls",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/oc-declare/controls.ts",
+    "code": "/** Settings that show their value without changing it (see `isFixedControl`). */\nexport type OcDeclareFixedControls = Partial<Record<keyof OcDeclareControls, boolean>>;"
+  },
+  {
     "name": "OCDeclareModelFile",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -1449,11 +1799,18 @@
     "code": "/** A saved OC-DECLARE model: rust4pm's arcs plus every node, so the arrangement and activities\n *  without arcs survive a save. propel's engine reads the same JSON (`OCDeclareModelFile`). */\nexport interface OCDeclareModelFile {\n  version: 1;\n  arcs: OCDeclareArc[];\n  /** Every node by display name (`<init> `/`<exit> ` prefixed for object nodes), with its position when laid out. */\n  nodes: { name: string; position?: { x: number; y: number } }[];\n}"
   },
   {
+    "name": "OCDeclareViewerProps",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/oc-declare/index.tsx",
+    "code": "/** `data` is a list of {@link OCDeclareArc}s; hand-written arcs may leave out `counts` and label\n *  parts ({@link OCDeclareArcInput}). View-state keys ({@link OcDeclareControls}): `direction`,\n *  `textLabels`, `hiddenArcTypes`, `hiddenObjectTypes`, `hiddenActivities`. One\n *  `ViewStateProvider` serves one view. */\nexport interface OCDeclareViewerProps extends ViewerProps<OCDeclareArcInput[]> {\n  /** Controlled fields of the view's state; every field left out is kept by the view (in the view\n   *  state if a `ViewStateProvider` is present). */\n  controls?: Partial<OcDeclareControls>;\n  /** Start values of the fields that are not controlled, like `defaultValue` on an input. A value\n   *  in the view state takes precedence. Read on the first render only. */\n  defaultControls?: Partial<OcDeclareControls>;\n  /** Called with the full state on every change, controlled fields included. */\n  onControlsChange?: (next: OcDeclareControls) => void;\n  /** Show the settings card (direction, notation, filters, legend). Default true. */\n  settings?: boolean;\n  /** Per-activity object-type involvement counts (min/max per event); drives the node dot strip. */\n  activityInvolvements?: {\n    [activity: string]: { [objectType: string]: { min: number; max: number } | undefined } | undefined;\n  };\n  /** Per-activity event-occurrence counts from the OCEL; drives the frequency selector (sort by\n   *  count + cutoff rail). Absent: the selector falls back to a name-sorted list. */\n  eventTypeCounts?: Record<string, number>;\n  /** Lossless projection onto a subset of activities (rust4pm's `project_oc_arcs`): the removed\n   *  activities' constraints are folded into the kept ones. Absent: a naive drop-touching filter. */\n  onProjectActivities?: (arcs: OCDeclareArc[], activities: string[]) => Promise<OCDeclareArc[]>;\n  /** Objects per object type from the OCEL, to sort the side panel's object-type picker. */\n  objectTypeCounts?: Record<string, number>;\n  /** Default true. False leaves the activity picker out of the side panel, for a host that\n   *  offers its own (through `controls.hiddenActivities` or the view state). */\n  activityPicker?: boolean;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n}"
+  },
+  {
     "name": "OCDeclareVizProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/oc-declare/OCDeclareViz.tsx",
-    "code": "export interface OCDeclareVizProps {\n  /** Constraint model to render; read-only hosts build it via `arcsToModel`, edit mode passes the controlled model. */\n  value?: DeclareFlowModel;\n  /** Collapse complementary EF/EP (and DF/DP) pairs into one both-ended arc (display-only). Default on. */\n  combineEfEp?: boolean;\n  editable?: boolean;\n  onChange?: (next: DeclareFlowModel) => void;\n  /** Palette + support sources (from the host OCEL info). */\n  eventTypes?: string[];\n  objectTypes?: string[];\n  /** Object types related to an activity, used for drag-connect auto-labels. */\n  relatedTypes?: (activity: string) => Record<string, number>;\n  getSupport?: (assoc: ObjectTypeAssociation, ctx: SupportCtx) => number | undefined;\n  /** Injected backend callbacks; a missing one hides its UI affordance. */\n  onDiscover?: EditCallbacks[\"onDiscover\"];\n  onEvaluate?: EditCallbacks[\"onEvaluate\"];\n  onActivityStatistics?: EditCallbacks[\"onActivityStatistics\"];\n  onEdgeStatistics?: EditCallbacks[\"onEdgeStatistics\"];\n  onTemplateString?: EditCallbacks[\"onTemplateString\"];\n  onExploreViolations?: EditCallbacks[\"onExploreViolations\"];\n  /**\n   * Whether the graph may re-arrange itself: after a node is dropped, and when a change such as\n   * switching the involvement notation alters how much room the arcs need. The Layout button and\n   * Alt+L keep working, so turning this off leaves the user in charge of the arrangement.\n   * @default true\n   */\n  relayoutOnChange?: boolean;\n  /** Render object involvement as text notation instead of dots; controlled when `onShowTextLabelsChange` is given. */\n  showTextLabels?: boolean;\n  onShowTextLabelsChange?: (value: boolean) => void;\n  /** Restore a saved pan/zoom on mount (else the view fits the graph). */\n  defaultViewport?: { x: number; y: number; zoom: number };\n  /** Fires on ReactFlow move-end with the current pan/zoom, for host persistence. */\n  onViewportChange?: (viewport: { x: number; y: number; zoom: number }) => void;\n  /** Override the activity color resolver (defaults to the canonical `colorForKey` mapping). */\n  activityColor?: ColorResolver;\n  /** Override the object-type color resolver (same default mapping). */\n  objectTypeColor?: ColorResolver;\n  /** Per-activity object-type involvement counts from the OCEL; shape matches `get_ocel_activity_object_involvements`. */\n  activityInvolvements?: {\n    [activity: string]: { [objectType: string]: { min: number; max: number } | undefined } | undefined;\n  };\n  /** Event-type occurrence counts from the OCEL (activity -> count). */\n  eventTypeCounts?: Record<string, number>;\n  /** Objects per object type from the OCEL, to sort the object-type picker by frequency. */\n  objectTypeCounts?: Record<string, number>;\n  /** Default true. False leaves the activity picker out of the controls card (the host offers one). */\n  activityPicker?: boolean;\n  /** Default true. With `editable`, false keeps the layout in the model (positions, routing, saved\n   *  drags) but offers no content editing: no toolbar, connecting, rename or delete. */\n  editTools?: boolean;\n  /** Without content editing (read-only, or `editTools={false}`): hovering an activity offers Hide\n   *  (project it away) and Focus (keep it and its neighbors). Absent: no hover actions. */\n  onHideActivity?: (activity: string) => void;\n  onFocusActivity?: (activity: string) => void;\n  /** Filters are controlled when the matching `on...Change` is given; otherwise seed the built-in filter. */\n  hiddenArcTypes?: Set<string>;\n  onHiddenArcTypesChange?: (next: Set<string>) => void;\n  hiddenObjectTypes?: Set<string>;\n  onHiddenObjectTypesChange?: (next: Set<string>) => void;\n  /** Activity chips for the controls card; a host that filters the model itself must pass the FULL list so hidden chips stay toggleable. */\n  activities?: string[];\n  /** Hidden activities; when uncontrolled this is a visibility hide that never mutates the model. */\n  hiddenActivities?: Set<string>;\n  onHiddenActivitiesChange?: (next: Set<string>) => void;\n  /** Lossless projection onto kept activities; when given and some are hidden, shows a display-only\n   *  overlay (removed activities' constraints folded into survivors) and pauses editing until cleared. */\n  onProjectActivities?: (arcs: OCDeclareArc[], activities: string[]) => Promise<OCDeclareArc[]>;\n  /** Count shown in the controls card footer; defaults to the model's edge count. */\n  arcsCount?: number;\n  className?: string;\n  /** Optional callback when the focused node changes. */\n  onFocusChange?: (id: string | null) => void;\n  /** Layout direction; \"DOWN\" fits narrow, page-shaped surfaces. Controlled when `onDirectionChange` is given. */\n  direction?: \"RIGHT\" | \"DOWN\";\n  onDirectionChange?: (d: \"RIGHT\" | \"DOWN\") => void;\n  /** rust4pm's visualization, which lays the constraints out and draws the SVG export. Defaults to\n   *  the ambient `ViewerConfig.viz`. Without one, the activities stack in a column and only the\n   *  snapshot export is offered. */\n  viz?: VizTransport;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n}"
+    "code": "/** View-state keys ({@link OcDeclareControls}): `direction`, `textLabels`, `hiddenArcTypes`,\n *  `hiddenObjectTypes`, `hiddenActivities`. One `ViewStateProvider` serves one view. */\nexport interface OCDeclareVizProps {\n  /** Constraint model to render; read-only hosts build it via `arcsToModel`, edit mode passes the controlled model. */\n  value?: DeclareFlowModel;\n  /** Collapse complementary EF/EP (and DF/DP) pairs into one both-ended arc (display-only). Default on. */\n  combineEfEp?: boolean;\n  editable?: boolean;\n  onChange?: (next: DeclareFlowModel) => void;\n  /** Palette + support sources (from the host OCEL info). */\n  eventTypes?: string[];\n  objectTypes?: string[];\n  /** Object types related to an activity, used for drag-connect auto-labels. */\n  relatedTypes?: (activity: string) => Record<string, number>;\n  getSupport?: (assoc: ObjectTypeAssociation, ctx: SupportCtx) => number | undefined;\n  /** Injected backend callbacks; a missing one hides its UI affordance. */\n  onDiscover?: EditCallbacks[\"onDiscover\"];\n  onEvaluate?: EditCallbacks[\"onEvaluate\"];\n  onActivityStatistics?: EditCallbacks[\"onActivityStatistics\"];\n  onEdgeStatistics?: EditCallbacks[\"onEdgeStatistics\"];\n  onTemplateString?: EditCallbacks[\"onTemplateString\"];\n  onExploreViolations?: EditCallbacks[\"onExploreViolations\"];\n  /**\n   * Whether the graph may re-arrange itself: after a node is dropped, and when a change such as\n   * switching the involvement notation alters how much room the arcs need. The Layout button and\n   * Alt+L keep working, so turning this off leaves the user in charge of the arrangement.\n   * @default true\n   */\n  relayoutOnChange?: boolean;\n  /** Restore a saved pan/zoom on mount (else the view fits the graph). */\n  defaultViewport?: { x: number; y: number; zoom: number };\n  /** Fires on ReactFlow move-end with the current pan/zoom, for host persistence. */\n  onViewportChange?: (viewport: { x: number; y: number; zoom: number }) => void;\n  /** Override the activity color resolver. Defaults to the `colorOf` of the `ViewerConfigProvider`\n   *  (scope `\"activity\"`), else the canonical `colorForKey` mapping. */\n  activityColor?: ShadedColorResolver;\n  /** Override the object-type color resolver (scope `\"objectType\"`, same defaults). */\n  objectTypeColor?: ShadedColorResolver;\n  /** Per-activity object-type involvement counts from the OCEL; shape matches `get_ocel_activity_object_involvements`. */\n  activityInvolvements?: {\n    [activity: string]: { [objectType: string]: { min: number; max: number } | undefined } | undefined;\n  };\n  /** Event-type occurrence counts from the OCEL (activity -> count). */\n  eventTypeCounts?: Record<string, number>;\n  /** Objects per object type from the OCEL, to sort the object-type picker by frequency. */\n  objectTypeCounts?: Record<string, number>;\n  /** Controlled fields of the view's state; every field left out is kept by the view (in the view\n   *  state if a `ViewStateProvider` is present). */\n  controls?: Partial<OcDeclareControls>;\n  /** Start values of the fields that are not controlled, like `defaultValue` on an input. A value\n   *  in the view state takes precedence. Read on the first render only. */\n  defaultControls?: Partial<OcDeclareControls>;\n  /** Called with the full state on every change, controlled fields included. */\n  onControlsChange?: (next: OcDeclareControls) => void;\n  /** Settings shown disabled with their value. Default: the fields in `controls` when\n   *  `onControlsChange` is absent. For a wrapping view that passes its full state as `controls`. */\n  fixedControls?: OcDeclareFixedControls;\n  /** Show the settings card (direction, notation, filters, legend). Default true. */\n  settings?: boolean;\n  /** Default true. False leaves the activity picker out of the settings card (the host offers one). */\n  activityPicker?: boolean;\n  /** Default true. With `editable`, false keeps the layout in the model (positions, routing, saved\n   *  drags) but offers no content editing: no toolbar, connecting, rename or delete. */\n  editTools?: boolean;\n  /** Without content editing (read-only, or `editTools={false}`): hovering an activity offers Hide\n   *  (project it away) and Focus (keep it and its neighbors). Absent: no hover actions. */\n  onHideActivity?: (activity: string) => void;\n  onFocusActivity?: (activity: string) => void;\n  /** Activity chips for the settings card; a host that filters the model itself must pass the FULL list so hidden chips stay toggleable. */\n  activities?: string[];\n  /** Lossless projection onto kept activities; when given and some are hidden, shows a display-only\n   *  overlay (removed activities' constraints folded into survivors) and pauses editing until cleared. */\n  onProjectActivities?: (arcs: OCDeclareArc[], activities: string[]) => Promise<OCDeclareArc[]>;\n  /** Count shown in the settings card footer; defaults to the model's edge count. */\n  arcsCount?: number;\n  className?: string;\n  /** Optional callback when the focused node changes. */\n  onFocusChange?: (id: string | null) => void;\n  /** rust4pm's visualization, which lays the constraints out and draws the SVG export. Defaults to\n   *  the ambient `ViewerConfig.viz`. Without one, the activities stack in a column and only the\n   *  snapshot export is offered. */\n  viz?: VizTransport;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n}"
   },
   {
     "name": "OcDfg",
@@ -1463,18 +1820,32 @@
     "code": "/** rust4pm `OCDirectlyFollowsGraph`: one DFG per object type. */\nexport interface OcDfg {\n  object_type_to_dfg: Record<string, Dfg>;\n}"
   },
   {
+    "name": "OcDfgControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/controls.ts",
+    "code": "/** {@link DfgControls} of the OC-DFG, plus the object types drawn. */\nexport interface OcDfgControls extends DfgControls {\n  /** The object types drawn; null picks the 3 most frequent (see `objectCounts`). Default null. */\n  selectedTypes: string[] | null;\n}"
+  },
+  {
+    "name": "OcDfgInput",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/dfg/normalize.ts",
+    "code": "/** An OC-DFG as a host may have it: one {@link DfgInput} per object type. */\nexport interface OcDfgInput {\n  object_type_to_dfg: Record<string, DfgInput>;\n}"
+  },
+  {
     "name": "OCDFGViewerProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/dfg/index.tsx",
-    "code": "/** Extra props for the OC-DFG viewer. `performance` enables the frequency/performance toggle; omit to show frequency only. */\nexport interface OCDFGViewerProps extends ViewerProps<OcDfg> {\n  performance?: OcelDfPerformance;\n  /** Objects per object type, to rank the object-type chips. Without it they rank by arc count. */\n  objectCounts?: Record<string, number>;\n  /** Object types drawn as dots on activities, e.g., a Reflow mapping's non-flow types. */\n  badges?: Record<string, ActivityBadge[]>;\n  /** Extra UI floating in the top-left corner, e.g., an annotation picker. */\n  topLeftExtra?: ReactNode;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n}"
+    "code": "/** Extra props for the OC-DFG viewer. `data` is a rust4pm {@link OcDfg} or an {@link OcDfgInput}\n *  (see {@link DFGViewerProps} for names without counts). `performance` enables the\n *  frequency/performance toggle; omit to show frequency only. With `settings={false}` the\n *  object-type chips are hidden too (they sit in the settings card); pick the types through\n *  `controls.selectedTypes` then. View-state keys ({@link OcDfgControls}): `direction`,\n *  `edgeSlider`, `metric`, `selectedTypes`. One `ViewStateProvider` serves one view. */\nexport interface OCDFGViewerProps extends ViewerProps<OcDfg | OcDfgInput>, DfgViewProps<OcDfgControls> {\n  performance?: OcelDfPerformance;\n  /** Objects per object type, to rank the object-type chips. Without it they rank by arc count. */\n  objectCounts?: Record<string, number>;\n}"
   },
   {
     "name": "OcelAttributeStats",
     "kind": "type",
     "entry": "@r4pm/components",
     "file": "src/attribute-value-stats.tsx",
-    "code": "/** Mirrors the backend `OcelAttributeStats` (structurally assignable from the generated type). */\nexport type OcelAttributeStats =\n  | ({ kind: \"Float\" } & NumericFields)\n  | ({ kind: \"Integer\" } & NumericFields)\n  | { kind: \"Str\"; top_values: AttrValueCount[]; distinct: number; count: number; null_count: number }\n  | { kind: \"Bool\"; true_count: number; false_count: number; null_count: number }\n  | {\n      kind: \"Time\";\n      min: string;\n      max: string;\n      hist_bin_edges_ms: number[];\n      hist_counts: number[];\n      count: number;\n      null_count: number;\n    }\n  | { kind: \"Empty\" };"
+    "code": "/** Mirrors the backend `OcelAttributeStats` (structurally assignable from the generated type). The\n *  histogram fields are optional. */\nexport type OcelAttributeStats =\n  | ({ kind: \"Float\" } & NumericFields)\n  | ({ kind: \"Integer\" } & NumericFields)\n  | { kind: \"Str\"; top_values: AttrValueCount[]; distinct: number; count: number; null_count: number }\n  | { kind: \"Bool\"; true_count: number; false_count: number; null_count: number }\n  | {\n      kind: \"Time\";\n      min: string;\n      max: string;\n      /** Histogram bin edges in ms. Without both, no histogram is drawn. */\n      hist_bin_edges_ms?: number[];\n      hist_counts?: number[];\n      count: number;\n      null_count: number;\n    }\n  | { kind: \"Empty\" };"
   },
   {
     "name": "OCELAttributeType",
@@ -1484,6 +1855,27 @@
     "code": "export type OCELAttributeType = \"String\" | \"Time\" | \"Integer\" | \"Float\" | \"Boolean\" | \"Null\";"
   },
   {
+    "name": "OCELCountInfoControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/ocel-count-info.tsx",
+    "code": "/** The selected type and attribute of the count view. Also its view-state keys. */\nexport interface OCELCountInfoControls {\n  /** The type whose attributes show; null for none. Default null. */\n  selected: { scope: OCELCountScope; type: string } | null;\n  /** The attribute whose value stats show (with `renderAttributeDetail`). Default null. */\n  attribute: string | null;\n}"
+  },
+  {
+    "name": "OCELCountInfoProps",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/ocel-count-info.tsx",
+    "code": "/** Props of {@link OCELCountInfo}. View-state keys: `selected`, `attribute`. One\n *  `ViewStateProvider` serves one view. */\nexport type OCELCountInfoProps = StaticViewerProps<OCELTypeStats> &\n  ControlsProps<OCELCountInfoControls> & {\n    attributes?: OCELTypeAttributes;\n    /** When provided, attribute chips become clickable and this renders the value-stats detail for the\n     *  active `(scope, type, attribute)` below the chips. A single-attribute type auto-expands. */\n    renderAttributeDetail?: (scope: OCELCountScope, type: string, attribute: string) => ReactNode;\n  };"
+  },
+  {
+    "name": "OCELCountScope",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/ocel-count-info.tsx",
+    "code": "/** Which side of the OCEL a type belongs to. */\nexport type OCELCountScope = \"event\" | \"object\";"
+  },
+  {
     "name": "OcelDfPerformance",
     "kind": "type",
     "entry": "@r4pm/components",
@@ -1491,11 +1883,25 @@
     "code": "/** Per-object-type DF performance statistics: arc durations per object type, from individual object event sequences. */\nexport type OcelDfPerformance = {\n  arcs_per_object_type: { [key in string]?: Array<DfArcDuration> };\n};"
   },
   {
+    "name": "OcelEditorControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/log-editor/OcelEditor.tsx",
+    "code": "/** The shown view of the OcelEditor. Also its view-state key. */\nexport interface OcelEditorControls {\n  /** The combobox builder, or the flat grids. Default \"builder\". */\n  view: OcelEditorView;\n}"
+  },
+  {
     "name": "OcelEditorProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/log-editor/OcelEditor.tsx",
-    "code": "export interface OcelEditorProps {\n  model: OcelModel;\n  onChange: (model: OcelModel) => void;\n  actions?: ReactNode;\n}"
+    "code": "/** Props of {@link OcelEditor}. View-state key: `view`. One `ViewStateProvider` serves one view. */\nexport interface OcelEditorProps extends ControlsProps<OcelEditorControls> {\n  model: OcelModel;\n  onChange: (model: OcelModel) => void;\n  /** Extra UI at the end of the toolbar, e.g., Save or Import buttons. */\n  toolbarEnd?: ReactNode;\n  /** The views offered, in order; the switch is hidden with one. Default both. */\n  views?: OcelEditorView[];\n}"
+  },
+  {
+    "name": "OcelEditorView",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/log-editor/OcelEditor.tsx",
+    "code": "export type OcelEditorView = \"builder\" | \"table\";"
   },
   {
     "name": "OcelEventRow",
@@ -1509,7 +1915,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/ocel-health.tsx",
-    "code": "export interface OcelHealth {\n  num_events: number;\n  num_objects: number;\n  findings: HealthFinding[];\n}"
+    "code": "/** Data-quality report of an OCEL, or of an event log (then `num_objects` counts cases; see\n *  `OcelHealthViewProps.unit`). */\nexport interface OcelHealth {\n  num_events: number;\n  /** Objects of an OCEL, or what `unit` names (e.g., cases of an event log). */\n  num_objects: number;\n  findings: HealthFinding[];\n}"
   },
   {
     "name": "OcelHealthViewProps",
@@ -1551,7 +1957,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/ocel-overview.tsx",
-    "code": "export interface OcelOverview {\n  population: ObjectPopulation;\n  signatures: EventSignatures;\n  health: OcelHealth;\n  lifecycles: LifecycleMap;\n}"
+    "code": "/** The reports the board summarizes. Each is optional: the sections and metrics of a missing one\n *  are left out. */\nexport interface OcelOverview {\n  population?: ObjectPopulation;\n  signatures?: EventSignatures;\n  health?: OcelHealth;\n  /** The median lifetime per object type, shown on the object type cards. */\n  lifecycles?: LifecycleMap;\n}"
   },
   {
     "name": "OcelOverviewBoardProps",
@@ -1593,7 +1999,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/ocel-schema-path/OcelSchemaPath.tsx",
-    "code": "export interface OcelSchemaPathProps {\n  /** Ordered nodes of the path (length N). */\n  nodes: OcelSchemaPathNode[];\n  /** Relations between consecutive nodes (length N - 1). */\n  connectors?: OcelSchemaPathConnector[];\n  /** Inline, denser variant (truncated names, no qualifier labels) for tables. */\n  compact?: boolean;\n  /** Shared color resolver `(scope, key) => hex`; defaults to the deterministic palette so a type\n   *  reads the same color here as in the `OcelTypeGraph`. */\n  colorOf?: ColorResolver;\n  className?: string;\n}"
+    "code": "export interface OcelSchemaPathProps {\n  /** Ordered nodes of the path (length N). */\n  nodes: OcelSchemaPathNode[];\n  /** Relations between consecutive nodes: entry `i` joins `nodes[i]` and `nodes[i + 1]` (length\n   *  N - 1). A missing entry, or omitting the array, draws no arrow between those nodes. */\n  connectors?: OcelSchemaPathConnector[];\n  /** Inline, denser variant (truncated names, no qualifier labels) for tables. */\n  compact?: boolean;\n  /** Shared color resolver `(scope, key) => hex`; defaults to the `ViewerConfigProvider`'s\n   *  `colorOf`, else the deterministic palette, so a type reads the same color here as in the\n   *  `OcelTypeGraph`. */\n  colorOf?: ColorResolver;\n  className?: string;\n}"
   },
   {
     "name": "OCELTypeAttr",
@@ -1617,11 +2023,18 @@
     "code": "export interface OcelTypeDef {\n  name: string;\n  attributes: AttrColumn[];\n}"
   },
   {
+    "name": "OcelTypeGraphControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/ocel-type-graph/OcelTypeGraphViewer.tsx",
+    "code": "/** The scope and relation mode of the type graph viewer. Also its view-state keys. */\nexport interface OcelTypeGraphControls {\n  /** The node ids shown; null for the `autoObjectTypes` object types with the most objects and\n   *  their event types. A list that matches no node falls back to null. Default null. */\n  types: string[] | null;\n  /** One arc per qualifier, or one per pair of types. Default \"qualified\". */\n  relations: \"qualified\" | \"merged\";\n}"
+  },
+  {
     "name": "OcelTypeGraphEdge",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/ocel-type-graph/OcelTypeGraph.tsx",
-    "code": "/** A qualified relation between two types. One from an object type is drawn as O2O (dashed), one\n *  from an event type as E2O. */\nexport interface OcelTypeGraphEdge {\n  id: string;\n  source: string;\n  target: string;\n  qualifier?: string;\n}"
+    "code": "/** A qualified relation between two types. One from an object type is drawn as O2O (dashed), one\n *  from an event type as E2O. */\nexport interface OcelTypeGraphEdge {\n  /** The id `edgeStyle` and `onEdgeClick` get. Default: `typeGraphEdgeId` (source, target and\n   *  qualifier). */\n  id?: string;\n  source: string;\n  target: string;\n  qualifier?: string;\n}"
   },
   {
     "name": "OcelTypeGraphNode",
@@ -1635,14 +2048,14 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/ocel-type-graph/OcelTypeGraph.tsx",
-    "code": "export interface OcelTypeGraphProps {\n  nodes: OcelTypeGraphNode[];\n  edges: OcelTypeGraphEdge[];\n  /** Ring color around a node (host-driven; e.g. path-schema source/target). */\n  nodeRingColor?: (id: string) => string | undefined;\n  /** Fade a node (host-driven; e.g. off-schema). */\n  nodeDimmed?: (id: string) => boolean;\n  /** Per-edge styling override (host-driven; e.g. schema highlight). */\n  edgeStyle?: (id: string) => { color?: string; width?: number; dimmed?: boolean } | undefined;\n  onNodeClick?: (id: string) => void;\n  onEdgeClick?: (id: string) => void;\n  /** Host-controlled visible node subset (scope). Omit to show all. Pair with a `TypeScopeSelector`. */\n  visibleNodeIds?: Iterable<string>;\n  /** Shared color resolver (`(scope, key) => hex`); defaults to the ViewerConfig / deterministic\n   *  palette, so node colors match the app's other viewers. */\n  colorOf?: ColorResolver;\n  /** rust4pm's visualization, for the layout and the image export. Defaults to `ViewerConfig.viz`.\n   *  Without one the event types sit in a row above the object types and there is no vector export. */\n  viz?: VizTransport;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  className?: string;\n}"
+    "code": "export interface OcelTypeGraphProps {\n  nodes: OcelTypeGraphNode[];\n  edges: OcelTypeGraphEdge[];\n  /** Ring color around a node (host-driven; e.g. path-schema source/target). */\n  nodeRingColor?: (id: string) => string | undefined;\n  /** Fade a node (host-driven; e.g. off-schema). */\n  nodeDimmed?: (id: string) => boolean;\n  /** Per-edge styling override (host-driven; e.g. schema highlight). */\n  edgeStyle?: (id: string) => { color?: string; width?: number; dimmed?: boolean } | undefined;\n  onNodeClick?: (id: string) => void;\n  onEdgeClick?: (id: string) => void;\n  /** Called on a node click too (after `onNodeClick`): scope `\"activity\"` for an event type,\n   *  `\"objectType\"` for an object type, key the type's label, data `{ id }`. Defaults to\n   *  `ViewerConfig.onSelect`. */\n  onSelect?: ViewerConfig[\"onSelect\"];\n  /** Right-click actions on nodes (scopes as for `onSelect`). Defaults to `ViewerConfig.actions`. */\n  actions?: ViewerConfig[\"actions\"];\n  /** Right-click on a node, for a host-built menu. Defaults to `ViewerConfig.onElementContextMenu`. */\n  onElementContextMenu?: ViewerConfig[\"onElementContextMenu\"];\n  /** Edge routing of the layout. Defaults to `ViewerConfig.routing`. */\n  routing?: EdgeRouting;\n  /** Host-controlled visible node subset (scope). Omit to show all. Pair with a `TypeScopeSelector`. */\n  visibleNodeIds?: Iterable<string>;\n  /** Most nodes drawn; above it the ones with the highest counts are kept, with a note. Default 60. */\n  visibleCap?: number;\n  /** Shared color resolver (`(scope, key) => hex`); defaults to the ViewerConfig / deterministic\n   *  palette, so node colors match the app's other viewers. */\n  colorOf?: ColorResolver;\n  /** rust4pm's visualization, for the layout and the image export. Defaults to `ViewerConfig.viz`.\n   *  Without one the event types sit in a row above the object types and there is no vector export. */\n  viz?: VizTransport;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n  className?: string;\n}"
   },
   {
     "name": "OcelTypeGraphViewerProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/ocel-type-graph/OcelTypeGraphViewer.tsx",
-    "code": "export interface OcelTypeGraphViewerProps extends Omit<OcelTypeGraphProps, \"visibleNodeIds\"> {\n  /** Initially shown object types, the ones with the most objects. Default 3. */\n  autoObjectTypes?: number;\n}"
+    "code": "/** Props of {@link OcelTypeGraphViewer}. View-state keys: `types`, `relations`. One\n *  `ViewStateProvider` serves one view. */\nexport interface OcelTypeGraphViewerProps\n  extends Omit<OcelTypeGraphProps, \"visibleNodeIds\">,\n    ControlsProps<OcelTypeGraphControls> {\n  /** Initially shown object types, the ones with the most objects. Default 3. */\n  autoObjectTypes?: number;\n}"
   },
   {
     "name": "OCELTypeStats",
@@ -1659,18 +2072,32 @@
     "code": "/** rust4pm's flat object-centric Petri net JSON (`ObjectCentricPetriNetJson`). Names are unique among\n *  places and transitions. Markings are by place name. A missing `label` is a silent transition, a\n *  missing arc `type` is `\"normal\"` and a missing `weight` is 1. */\nexport interface Ocpn {\n  places: { name: string; object_type: string }[];\n  transitions: { name: string; label?: string | null }[];\n  arcs: { source: string; target: string; type?: \"normal\" | \"variable\"; weight?: number }[];\n  initial_marking: Record<string, number>;\n  final_marking: Record<string, number>;\n}"
   },
   {
+    "name": "OcpnAnimationControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/animation/OcpnAnimation.tsx",
+    "code": "/** The tab and playback of the OCPN animation. Also its view-state keys (but `time`, see\n *  {@link PlaybackControls}). */\nexport interface OcpnAnimationControls extends PlaybackControls {\n  /** Default \"replay\". */\n  tab: OcpnAnimationTab;\n}"
+  },
+  {
     "name": "OcpnAnimationData",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/animation/OcpnAnimation.tsx",
-    "code": "export interface OcpnAnimationData {\n  ocpn: Ocpn;\n  replay: OcpnReplay;\n}"
+    "code": "export interface OcpnAnimationData {\n  /** The net the replay ran on. Markings may be omitted ({@link OcpnInput}). */\n  ocpn: Ocpn | OcpnInput;\n  replay: OcpnReplay;\n}"
   },
   {
     "name": "OcpnAnimationProps",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/animation/OcpnAnimation.tsx",
+    "code": "/** Props of {@link OcpnAnimation}. View-state keys: `tab`, `speed` (`time` is transient). One\n *  `ViewStateProvider` serves one view. */\nexport interface OcpnAnimationProps\n  extends ViewerProps<OcpnAnimationData>,\n    ControlsProps<OcpnAnimationControls> {\n  /** Start playing when shown. Default false. */\n  autoPlay?: boolean;\n}"
+  },
+  {
+    "name": "OcpnAnimationTab",
     "kind": "type",
     "entry": "@r4pm/components",
     "file": "src/animation/OcpnAnimation.tsx",
-    "code": "export type OcpnAnimationProps = ViewerProps<OcpnAnimationData>;"
+    "code": "export type OcpnAnimationTab = \"replay\" | \"conformance\";"
   },
   {
     "name": "OcpnArc",
@@ -1715,6 +2142,13 @@
     "code": "export interface OcpnFiring {\n  consume: Record<string, string[]>;\n  produce: Record<string, string[]>;\n}"
   },
   {
+    "name": "OcpnInput",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/viz/types.ts",
+    "code": "/** An {@link Ocpn} as a host may have it: markings optional (a discovered net often has none).\n *  `normalizeOcpn` fills them in as empty. */\nexport type OcpnInput = Omit<Ocpn, \"initial_marking\" | \"final_marking\"> & {\n  initial_marking?: Record<string, number> | null;\n  final_marking?: Record<string, number> | null;\n};"
+  },
+  {
     "name": "OcpnMode",
     "kind": "type",
     "entry": "@r4pm/components",
@@ -1733,14 +2167,14 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/animation/OcpnAnimation.tsx",
-    "code": "export interface OcpnReplay {\n  journeys: {\n    id: string;\n    object_type: string;\n    firings: OcpnReplayFiring[];\n    log_moves?: [string, number][];\n  }[];\n  total_objects: number;\n  min_ms: number;\n  max_ms: number;\n  types: {\n    object_type: string;\n    objects: number;\n    fitness?: number | null;\n    perfectly_fitting?: number | null;\n    unaligned: number;\n    log_moves: [string, number][];\n  }[];\n  transitions: { transition: number; object_type: string; sync: number; model: number }[];\n  sync: {\n    activity: string;\n    transition?: number | null;\n    events: number;\n    median_wait_ms: number;\n    p90_wait_ms: number;\n    mean_wait_ms: number;\n    last_ready: [string, number][];\n    simultaneous: number;\n  }[];\n}"
+    "code": "/** The objects of an OCEL replayed on an object-centric Petri net, one alignment per object. */\nexport interface OcpnReplay {\n  /** One entry per replayed object (may be a sample of `total_objects`). */\n  journeys: {\n    /** Object id. */\n    id: string;\n    object_type: string;\n    /** Firings in time order. */\n    firings: OcpnReplayFiring[];\n    /** Events the net could not follow, as `[activity, time in ms]`. */\n    log_moves?: [string, number][];\n  }[];\n  /** Objects in the log; the view shows \"N of total\" when `journeys` holds fewer. */\n  total_objects: number;\n  /** Start of the animated time range, in ms. */\n  min_ms: number;\n  /** End of the animated time range, in ms. */\n  max_ms: number;\n  /** Conformance per object type, for the conformance tab. */\n  types: {\n    object_type: string;\n    /** Objects of this type. */\n    objects: number;\n    /** Fitness in [0, 1]; null when unknown. */\n    fitness?: number | null;\n    /** Share of fully fitting objects in [0, 1]; null when unknown. */\n    perfectly_fitting?: number | null;\n    unaligned: number;\n    /** Log moves per activity, as `[activity, count]`; the view lists the first four. */\n    log_moves: [string, number][];\n  }[];\n  /** Per transition and object type: how often it fired with a matching event (`sync`) and\n   *  without one (`model`, a skipped step). */\n  transitions: { transition: number; object_type: string; sync: number; model: number }[];\n  /** Waiting at the activities that involve several object types, from the first ready type to\n   *  the last. */\n  sync: {\n    activity: string;\n    /** Index into `ocpn.transitions` of the activity's transition, if any. */\n    transition?: number | null;\n    /** Events of the activity the waits are over. */\n    events: number;\n    median_wait_ms: number;\n    p90_wait_ms: number;\n    mean_wait_ms: number;\n    /** How often each object type was the last one ready, as `[object type, events]`, most\n     *  frequent first. */\n    last_ready: [string, number][];\n    /** Events where all object types were ready at once. */\n    simultaneous: number;\n  }[];\n}"
   },
   {
     "name": "OcpnReplayFiring",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/animation/OcpnAnimation.tsx",
-    "code": "export interface OcpnReplayFiring {\n  transition: number;\n  time: number;\n  sync: boolean;\n}"
+    "code": "/** One transition firing of a replayed object. */\nexport interface OcpnReplayFiring {\n  /** Index into `ocpn.transitions`. */\n  transition: number;\n  /** When it fired, in ms. */\n  time: number;\n  /** Matches an event of the object (synchronous move); false for a skipped step (model move).\n   *  Silent transitions draw as fitting either way. */\n  sync: boolean;\n}"
   },
   {
     "name": "OcSequenceObject",
@@ -1755,6 +2189,13 @@
     "entry": "@r4pm/components",
     "file": "src/shared/ObjectCentricSequence.tsx",
     "code": "/** One step of an object-centric simulation trace: a fired transition plus the object\n *  instances it touched. Objects are clustered and colored by type when rendered. */\nexport interface OcSequenceStep {\n  transitionId: string;\n  /** Activity label; null or empty for a silent (tau) transition. */\n  label: string | null;\n  /** Objects associated with this step (any number of types). */\n  objects: OcSequenceObject[];\n}"
+  },
+  {
+    "name": "OcTypeGraph",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/viz/types.ts",
+    "code": "/** rust4pm `OcTypeGraph`: event and object types and the relations between them, by index. */\nexport interface OcTypeGraph {\n  nodes: { kind: \"event\" | \"object\"; label: string; count?: number | null }[];\n  edges: { source: number; target: number; qualifier?: string | null }[];\n}"
   },
   {
     "name": "OffsetChange",
@@ -1796,7 +2237,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/kit/index.tsx",
-    "code": "export interface OptionMenuProps<T extends string> {\n  label: string;\n  value: T;\n  options: Option<T>[];\n  onChange: (v: T) => void;\n  disabled?: boolean;\n}"
+    "code": "export interface OptionMenuProps<T extends string> {\n  label: string;\n  value: T;\n  options: Option<T>[];\n  onChange: (v: T) => void;\n  disabled?: boolean;\n  /** Show the label and current value as plain text, without the menu. Default false. */\n  readOnly?: boolean;\n}"
   },
   {
     "name": "PagedList",
@@ -1831,7 +2272,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/path-schemas.tsx",
-    "code": "export interface PathSchemaControls {\n  /** A {@link pathSchemaTypeKey}; null for the first of `typeOptions`. */\n  source?: string | null;\n  /** A {@link pathSchemaTypeKey}; null for any type. */\n  target?: string | null;\n  maxLength: number;\n}"
+    "code": "export interface PathSchemaControls {\n  /** A {@link pathSchemaTypeKey}; null for the first of `typeOptions`. Default null. */\n  source: string | null;\n  /** A {@link pathSchemaTypeKey}; null for any type. Default null. */\n  target: string | null;\n  /** The longest path, in steps. Default 3. */\n  maxLength: number;\n}"
   },
   {
     "name": "PathSchemaResult",
@@ -1841,11 +2282,18 @@
     "code": "export interface PathSchemaResult {\n  source_type: string;\n  total_sources: number;\n  schemas: DiscoveredPathSchema[];\n  schema_limit_reached: boolean;\n}"
   },
   {
-    "name": "PathSchemasViewProps",
+    "name": "PathSchemaSelectorsProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/path-schemas.tsx",
-    "code": "export interface PathSchemasViewProps extends ViewerProps<PathSchemaResult> {\n  /** Show the source, target and length pickers in the toolbar. Default true. */\n  selectors?: boolean;\n  /** The types a path can start or end at, keyed by {@link pathSchemaTypeKey}. */\n  typeOptions: Option<string>[];\n  /** The event types, to tell them apart from object types in a path. */\n  eventTypes: string[];\n  controls?: PathSchemaControls;\n  onControlsChange?: (next: PathSchemaControls) => void;\n}"
+    "code": "export interface PathSchemaSelectorsProps extends ControlsProps<PathSchemaControls> {\n  typeOptions: Option<string>[];\n  /** Make the pickers interactive. Default: true when `onControlsChange` is given, else the values\n   *  show as plain text. */\n  editable?: boolean;\n  /** Pickers shown as plain text even when `editable`. Default: the fields in `controls` when\n   *  `onControlsChange` is absent. For a wrapping view that passes its full state as `controls`. */\n  fixedControls?: Partial<Record<keyof PathSchemaControls, boolean>>;\n}"
+  },
+  {
+    "name": "PathSchemasViewProps",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/overview/path-schemas.tsx",
+    "code": "/** Props of {@link PathSchemasView}. All {@link PathSchemaControls} are engine parameters: the\n *  pickers are interactive with `onControlsChange` or `load` unless pinned in `controls` without\n *  `onControlsChange`, else plain text. View-state keys: the\n *  fields of `PathSchemaControls`. One `ViewStateProvider` serves one view. */\nexport type PathSchemasViewProps = EngineViewProps<PathSchemaResult, PathSchemaControls> & PathSchemasOptions;"
   },
   {
     "name": "PathSchemaType",
@@ -1866,14 +2314,14 @@
     "kind": "interface",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/performance-spectrum.tsx",
-    "code": "export interface PerformanceSpectrumControls {\n  /** The activities of the path; null for the host's choice. */\n  path?: string[] | null;\n}"
+    "code": "export interface PerformanceSpectrumControls {\n  /** The activities of the path; null for the host's choice. Default null. */\n  path: string[] | null;\n}"
   },
   {
     "name": "PerformanceSpectrumViewProps",
-    "kind": "interface",
+    "kind": "type",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/performance-spectrum.tsx",
-    "code": "export interface PerformanceSpectrumViewProps extends ViewerProps<PerformanceSpectrum> {\n  controls?: PerformanceSpectrumControls;\n  /** When given, a menu picks the path among the top variants. */\n  onControlsChange?: (next: PerformanceSpectrumControls) => void;\n}"
+    "code": "/** Props of {@link PerformanceSpectrumView}. `path` is an engine parameter: with\n *  `onControlsChange` or `load` a menu picks it among the top variants unless it is pinned in\n *  `controls` without `onControlsChange`, else the path shows as plain text. View-state key: `path`. One `ViewStateProvider` serves one view. */\nexport type PerformanceSpectrumViewProps = EngineViewProps<PerformanceSpectrum, PerformanceSpectrumControls>;"
   },
   {
     "name": "PetriElements",
@@ -1890,18 +2338,25 @@
     "code": "/** Petri net data shape. `label` is optional (serializes as missing/null); assignable to/from the generated `@r4pm/client` `PetriNet` type. */\nexport interface PetriNet {\n  /** `name` is the external id (e.g., from PNML), kept so a round trip through rust4pm keeps it. */\n  places: Array<{ id: string; name?: string | null }>;\n  transitions: Array<{ id: string; label?: string | null; name?: string | null }>;\n  arcs: Array<{\n    nodes: [string, string];\n    weight?: number;\n  }>;\n  initial_marking?: Record<string, number> | null;\n  final_marking?: Record<string, number> | null;\n}"
   },
   {
+    "name": "PetriNetAnimationControls",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/animation/PetriNetAnimation.tsx",
+    "code": "/** Playback of the Petri net animation. Also its view-state keys (but `time`, see\n *  {@link PlaybackControls}). */\nexport type PetriNetAnimationControls = PlaybackControls;"
+  },
+  {
     "name": "PetriNetAnimationData",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/animation/PetriNetAnimation.tsx",
-    "code": "export interface PetriNetAnimationData {\n  net: RustPetriNet;\n  replay: NetReplay;\n}"
+    "code": "export interface PetriNetAnimationData {\n  /** The net the replay ran on, in either shape. `NetFiring.transition` indexes its transitions. */\n  net: PetriNet | RustPetriNet;\n  replay: NetReplay;\n}"
   },
   {
     "name": "PetriNetAnimationProps",
-    "kind": "type",
+    "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/animation/PetriNetAnimation.tsx",
-    "code": "export type PetriNetAnimationProps = ViewerProps<PetriNetAnimationData>;"
+    "code": "/** Props of {@link PetriNetAnimation}. View-state key: `speed` (`time` is transient). One\n *  `ViewStateProvider` serves one view. */\nexport interface PetriNetAnimationProps\n  extends ViewerProps<PetriNetAnimationData>,\n    ControlsProps<PetriNetAnimationControls> {\n  /** Start playing when shown. Default false. */\n  autoPlay?: boolean;\n}"
   },
   {
     "name": "PetriNetMode",
@@ -1922,28 +2377,49 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/petri-net.tsx",
-    "code": "/**\n * Presentation overlay for {@link PetriNetViewer}. Each resolver is optional and\n * called once per element; return a partial presentation (or nothing) to recolor,\n * relabel, restyle, or fully re-render that element. Identity:\n *  - transitions / places by `id`\n *  - arcs by `(from, to)` (a synthetic stable `id` is also passed)\n *\n * Decide styling from your own data (closure over a map keyed by id) and/or from\n * the `raw` element passed as the second arg (if your net carries extra fields).\n *\n * @example Color places + arcs by object type:\n * ```tsx\n * const colorOf = (placeId: string) => typeColor[objectType[placeId]];\n * const overlay: PetriNetOverlay = {\n *   place: (p) => ({ style: { borderColor: colorOf(p.id) }, tokenColor: colorOf(p.id) }),\n *   arc:   (a) => ({ style: { stroke: colorOf(a.type === \"PlaceTransition\" ? a.from : a.to) } }),\n * };\n * <PetriNetViewer data={net} overlay={overlay} />\n * ```\n *\n * @example Render a custom marking (any JSX), not the default token dots:\n * ```tsx\n * const overlay: PetriNetOverlay = {\n *   place: (p) => ({ renderMarking: () => <MyTokens count={p.tokens} place={p.id} /> }),\n * };\n * ```\n */\nexport interface PetriNetOverlay {\n  transition?: (\n    info: TransitionInfo,\n    raw: PetriNet[\"transitions\"][number],\n  ) => ElementPresentation | undefined;\n  place?: (info: PlaceInfo, raw: PetriNet[\"places\"][number]) => PlacePresentation | undefined;\n  arc?: (info: ArcInfo, raw: PetriNet[\"arcs\"][number]) => ElementPresentation | undefined;\n}"
+    "code": "/**\n * Presentation overlay for {@link PetriNetViewer}. Each resolver is optional and\n * called once per element; return a partial presentation (or nothing) to recolor,\n * relabel, restyle, or fully re-render that element. Identity:\n *  - transitions / places by `id`\n *  - arcs by `(from, to)` (a synthetic stable `id` is also passed)\n *\n * Decide styling from your own data (closure over a map keyed by id) and/or from\n * the `raw` element passed as the second arg (if your net carries extra fields).\n *\n * @example Color places + arcs by object type (`objectType` maps place ids to types):\n * ```tsx\n * const colorOf = (placeId: string) => typeColor[objectType[placeId]];\n * const overlay: PetriNetOverlay = {\n *   place: (p) => ({ style: { borderColor: colorOf(p.id) }, tokenColor: colorOf(p.id) }),\n *   // An arc joins a place and a transition; color it by its place end.\n *   arc:   (a) => ({ style: { stroke: colorOf(a.from in objectType ? a.from : a.to) } }),\n * };\n * <PetriNetViewer data={net} overlay={overlay} />\n * ```\n *\n * @example Render a custom marking (any JSX), not the default token dots:\n * ```tsx\n * const overlay: PetriNetOverlay = {\n *   place: (p) => ({ renderMarking: () => <MyTokens count={p.tokens} place={p.id} /> }),\n * };\n * ```\n */\nexport interface PetriNetOverlay {\n  transition?: (\n    info: TransitionInfo,\n    raw: PetriNet[\"transitions\"][number],\n  ) => ElementPresentation | undefined;\n  place?: (info: PlaceInfo, raw: PetriNet[\"places\"][number]) => PlacePresentation | undefined;\n  arc?: (info: ArcInfo, raw: PetriNet[\"arcs\"][number]) => ElementPresentation | undefined;\n}"
+  },
+  {
+    "name": "PetriNetSimulatorControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/petri-net-simulator.tsx",
+    "code": "/** The state of the token game. Both fields are transient: controllable, but never kept in the\n *  view state. */\nexport interface PetriNetSimulatorControls {\n  /** Tokens per place id; null for the net's initial marking. Default null. */\n  marking: Record<string, number> | null;\n  /** The recorded traces, the last one being built; null for one empty trace. Default null. */\n  traces: SimTrace[] | null;\n}"
   },
   {
     "name": "PetriNetSimulatorProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/petri-net-simulator.tsx",
-    "code": "/**\n * Readonly Petri net where clicking an enabled transition fires it: consume input\n * tokens, produce output tokens. Tokens are indistinguishable counts.\n */\nexport interface PetriNetSimulatorProps extends ViewerProps<PetriNet> {\n  /** When provided, a \"Save as log\" button appears; called with every recorded trace\n   *  (the current one finalized) so a host can turn them into an event-log dataset with\n   *  one case per trace. Kept out of the pure component. */\n  onSaveAsLog?: (traces: SimTrace[]) => void;\n  /** When true, clicking a not-enabled transition force-fires it (token-replay style): the\n   *  missing input tokens are counted into the trace and firing proceeds anyway. Default false. */\n  allowForcedFiring?: boolean;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n}"
+    "code": "/** Props of {@link PetriNetSimulator}. A new `data` resets marking and traces. */\nexport interface PetriNetSimulatorProps\n  extends ViewerProps<PetriNet | RustPetriNet>,\n    ControlsProps<PetriNetSimulatorControls> {\n  /** Called after each firing with the transition id and the marking it left. */\n  onFire?: (transitionId: string, marking: Record<string, number>) => void;\n  /** Settings of the React Flow canvas, merged over the simulator's own (`nodesDraggable: false`,\n   *  `zoomOnDoubleClick: false`; see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** When provided, a \"Save as log\" button appears; called with every recorded trace\n   *  (the current one finalized) so a host can turn them into an event-log dataset with\n   *  one case per trace. Kept out of the pure component. */\n  onSaveAsLog?: (traces: SimTrace[]) => void;\n  /** When true, clicking a not-enabled transition force-fires it (token-replay style): the\n   *  missing input tokens are counted into the trace and firing proceeds anyway. The current\n   *  value, read on every render (no toggle of its own). Default false. */\n  allowForcedFiring?: boolean;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n}"
   },
   {
     "name": "PetriNetViewerProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/petri-net.tsx",
-    "code": "/** Props of {@link PetriNetViewer}: the standard viewer props plus an optional\n *  presentation overlay used by alignment-style views. Backward compatible: the\n *  overlay defaults to undefined. */\nexport interface PetriNetViewerProps extends ViewerProps<PetriNet> {\n  overlay?: PetriNetOverlay;\n  /** Allow structural + marking editing. The editable viewer is uncontrolled:\n   *  it lays out `data` on mount and reports edits via `onChange`; do not feed\n   *  `onChange` output straight back as `data` (use a `key` to force a reset). */\n  editable?: boolean;\n  /** Called with the serialized net after each edit. */\n  onChange?: (net: PetriNet) => void;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n}"
+    "code": "/** Props of {@link PetriNetViewer}: the standard viewer props plus an optional\n *  presentation overlay. In the read-only viewer a click on a transition calls `onSelect` with scope\n *  `\"transition\"` (key the transition id, data `{ label }`), one on a place with scope `\"place\"`\n *  (key the place id); right-clicks open `actions` of those scopes. An overlay's own `onClick` or\n *  `onContextMenu` replaces these for its element. The editable viewer emits neither (clicks\n *  select for editing). */\nexport interface PetriNetViewerProps extends ViewerProps<PetriNet | RustPetriNet> {\n  /** Per-element styling, labels, markings and click handlers (see {@link PetriNetOverlay}). */\n  overlay?: PetriNetOverlay;\n  /** Allow structural + marking editing. The editable viewer is uncontrolled:\n   *  it lays out `data` on mount and reports edits via `onChange`; do not feed\n   *  `onChange` output straight back as `data` (use a `key` to force a reset).\n   *  The `overlay` still applies while editing. */\n  editable?: boolean;\n  /** Called with the serialized net after each edit, in the component shape ({@link PetriNet})\n   *  whatever shape `data` had. */\n  onChange?: (net: PetriNet) => void;\n  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */\n  exportKey?: string;\n  /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** Class of the outer wrapper. */\n  className?: string;\n  /** Style of the outer wrapper, merged over its defaults (`position: relative`, full width and\n   *  height, `minHeight: 256`). */\n  style?: CSSProperties;\n}"
+  },
+  {
+    "name": "PetriNetWorkbenchControls",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/petri-net-workbench.tsx",
+    "code": "/** The state of the Petri net workbench: its own fields plus the replay view's\n *  {@link PetriNetSimulatorControls}. Also its view-state keys (`marking` and `traces` are\n *  transient). */\nexport type PetriNetWorkbenchControls = JoinControls<PetriNetWorkbenchOwnControls, PetriNetSimulatorControls>;"
+  },
+  {
+    "name": "PetriNetWorkbenchOwnControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/petri-net-workbench.tsx",
+    "code": "/** The workbench's own state: the mode and the replay view's \"Force fire\" toggle. */\nexport interface PetriNetWorkbenchOwnControls {\n  /** Default \"view\". */\n  mode: PetriNetMode;\n  /** Force-fire not-enabled transitions in the replay view (token-replay style; see\n   *  `PetriNetSimulator.allowForcedFiring`). Default false. */\n  forcedFiring: boolean;\n}"
   },
   {
     "name": "PetriNetWorkbenchProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/petri-net-workbench.tsx",
-    "code": "export interface PetriNetWorkbenchProps extends ViewerProps<PetriNet> {\n  /** Mode shown on mount. Defaults to \"view\". */\n  initialMode?: PetriNetMode;\n  /** Fired whenever the current (possibly edited) net changes. */\n  onNetChange?: (net: PetriNet) => void;\n  /** Host-supplied buttons (e.g. backend PNML export); receive the current net. */\n  toolbar?: (net: PetriNet) => ReactNode;\n  /** Host handler to turn the recorded replay traces into an event-log dataset. When\n   *  set, the replay view shows a \"Save as log\" button. */\n  onSaveTraceAsLog?: (traces: SimTrace[]) => void;\n  /** Initial state of the replay view's \"Force fire\" toggle (force-fire not-enabled\n   *  transitions, token-replay style). Defaults to off; the user can flip it in the toolbar. */\n  allowForcedFiring?: boolean;\n}"
+    "code": "/** `data` is a {@link PetriNet} or a {@link RustPetriNet}; edits are reported as a {@link PetriNet}.\n *  The viewer config (`colorOf`, `viz`, `onSelect`, ...), `flowProps` and `exportKey` reach the\n *  inner views. View-state keys: `mode`, `forcedFiring`. One `ViewStateProvider` serves one view. */\nexport interface PetriNetWorkbenchProps\n  extends ViewerProps<PetriNet | RustPetriNet>,\n    ControlsProps<PetriNetWorkbenchControls> {\n  /** The modes offered, in order; the mode switch is hidden with one. Default all three. */\n  modes?: PetriNetMode[];\n  /** Fired whenever the current (possibly edited) net changes. */\n  onNetChange?: (net: PetriNet) => void;\n  /** Host-supplied buttons (e.g. backend PNML export); receive the current net. */\n  toolbar?: (net: PetriNet) => ReactNode;\n  /** Host handler to turn the recorded replay traces into an event-log dataset. When\n   *  set, the replay view shows a \"Save as log\" button. */\n  onSaveTraceAsLog?: (traces: SimTrace[]) => void;\n  /** Settings of the React Flow canvas of the inner views (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** Export-registry key of the inner views. */\n  exportKey?: string;\n}"
   },
   {
     "name": "PlaceData",
@@ -1981,6 +2457,13 @@
     "code": "/** What a place resolver returns; adds marking controls. */\nexport interface PlacePresentation extends ElementInteractions {\n  /** Highlight, dim or annotate the place, on screen and in the exported image. */\n  elementStyle?: ElementStyle;\n  /** On-screen CSS only. */\n  style?: CSSProperties;\n  className?: string;\n  label?: string;\n  /** Token count to draw (overrides the initial marking). */\n  tokens?: number;\n  /** Color of the default token dots. */\n  tokenColor?: string;\n  /** Explicit per-token marks (dots/squares, colored/faded), on screen. Takes precedence over\n   *  `tokens`. */\n  tokenMarks?: TokenMark[];\n  /** Render the marking yourself (e.g. per-object-type tokens). */\n  renderMarking?: () => ReactNode;\n  /** Extra editable control rendered inside the place (e.g. an object-type select). */\n  renderControls?: () => ReactNode;\n}"
   },
   {
+    "name": "PlaybackControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/animation/playback.ts",
+    "code": "/** Playback state of an animation view. */\nexport interface PlaybackControls {\n  /** Seconds the whole log plays in (the speed menu offers 20, 60, 300, 1200). Default 60. */\n  speed: number;\n  /** The playhead in epoch ms; null for the start. Transient: controllable, but never kept in the\n   *  view state. Reported through `onControlsChange` after a seek, a pause and the end of playback,\n   *  not on every frame. Default null. */\n  time: number | null;\n}"
+  },
+  {
     "name": "Point",
     "kind": "interface",
     "entry": "@r4pm/components",
@@ -2013,7 +2496,7 @@
     "kind": "interface",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/prefix-tree.tsx",
-    "code": "export interface PrefixNode {\n  parent?: number | null;\n  activity: string;\n  depth: number;\n  cases: number;\n  ending: number;\n  median_remaining_ms?: number | null;\n  median_elapsed_ms?: number | null;\n  pruned_cases: number;\n}"
+    "code": "export interface PrefixNode {\n  parent?: number | null;\n  activity: string;\n  /** Events from the root (the root is 0). Default: derived from `parent`. */\n  depth?: number;\n  cases: number;\n  ending: number;\n  median_remaining_ms?: number | null;\n  median_elapsed_ms?: number | null;\n  pruned_cases: number;\n}"
   },
   {
     "name": "PrefixTree",
@@ -2023,18 +2506,25 @@
     "code": "export interface PrefixTree {\n  nodes: PrefixNode[];\n  max_depth: number;\n  min_cases: number;\n}"
   },
   {
+    "name": "PrefixTreeColorBy",
+    "kind": "type",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/prefix-tree.tsx",
+    "code": "export type PrefixTreeColorBy = \"remaining\" | \"elapsed\" | \"activity\";"
+  },
+  {
     "name": "PrefixTreeControls",
     "kind": "interface",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/prefix-tree.tsx",
-    "code": "/** Settings that change what the engine computes. */\nexport interface PrefixTreeControls {\n  /** Prefixes shared by fewer than this share of all cases are hidden. */\n  minShare: number;\n}"
+    "code": "export interface PrefixTreeControls {\n  /** Prefixes shared by fewer than this share of all cases are hidden. Engine parameter. Default\n   *  0.005. */\n  minShare: number;\n  /** What the node colors show: median time left, time spent, or the activity color. Default\n   *  \"remaining\". */\n  colorBy: PrefixTreeColorBy;\n  /** The zoomed prefix, by its activities from the root; [] for the whole tree. Kept across a\n   *  recompute that renumbers the nodes. Default []. */\n  root: string[];\n}"
   },
   {
     "name": "PrefixTreeViewProps",
-    "kind": "interface",
+    "kind": "type",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/prefix-tree.tsx",
-    "code": "export interface PrefixTreeViewProps extends ViewerProps<PrefixTree> {\n  controls?: PrefixTreeControls;\n  /** When given, a slider sets the smallest share of cases a shown prefix needs. */\n  onControlsChange?: (next: PrefixTreeControls) => void;\n}"
+    "code": "/** Props of {@link PrefixTreeView}. `minShare` is an engine parameter: with `onControlsChange` or\n *  `load` a slider sets it unless it is pinned in `controls` without `onControlsChange`, else the\n *  threshold shows as text. `colorBy` is interactive without a handler, and read-only when pinned\n *  without `onControlsChange`. View-state keys: `minShare`,\n *  `colorBy`, `root`. One `ViewStateProvider` serves one view. */\nexport type PrefixTreeViewProps = EngineViewProps<PrefixTree, PrefixTreeControls>;"
   },
   {
     "name": "Probe",
@@ -2051,18 +2541,25 @@
     "code": "export type ProbeKind =\n  | \"AmbiguousObjectIdentity\"\n  | \"AmbiguousEventIdentity\"\n  | \"AmbiguousStaticObjectAttributes\"\n  | {\n      StaleTypeDomain: {\n        /**\n         * The column the domain came from.\n         */\n        column: string;\n      };\n    };"
   },
   {
+    "name": "ProcessMapAnimationControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/animation/ProcessMapAnimation.tsx",
+    "code": "/** The map and playback of the process map animation. Also its view-state keys (but `time`, see\n *  {@link PlaybackControls}). */\nexport interface ProcessMapAnimationControls extends PlaybackControls {\n  /** Arcs drawn per object type, the most frequent first, as `DfgControls.edgeSlider`; null for\n   *  the DFG's default cut (with counts) or all arcs (without). Tokens still take the arcs left\n   *  out, drawn dashed. Default null. */\n  edgeSlider: number | null;\n  /** Layout flow; null for the one that fits the panel at the larger scale. Default null. */\n  direction: LayoutDirection | null;\n  /** The object types shown (OC-DFG); null for the types with at least 5% of the objects. Types\n   *  not in the data are ignored. Default null. */\n  shownTypes: string[] | null;\n}"
+  },
+  {
     "name": "ProcessMapAnimationData",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/animation/ProcessMapAnimation.tsx",
-    "code": "export interface ProcessMapAnimationData {\n  /** The map the tokens move over: a DFG, or an OC-DFG with the object types to show. */\n  source: DfgSource;\n  journeys: Journeys;\n}"
+    "code": "export interface ProcessMapAnimationData {\n  /** The map the tokens move over: a DFG or an OC-DFG, with or without counts (see\n   *  {@link normalizeDfg}). */\n  source: Dfg | DfgInput | OcDfg | OcDfgInput;\n  /** For an OC-DFG, the object types that can be shown. Default: all of them. */\n  types?: string[];\n  journeys: Journeys;\n}"
   },
   {
     "name": "ProcessMapAnimationProps",
-    "kind": "type",
+    "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/animation/ProcessMapAnimation.tsx",
-    "code": "export type ProcessMapAnimationProps = ViewerProps<ProcessMapAnimationData>;"
+    "code": "/** Props of {@link ProcessMapAnimation}. View-state keys: `edgeSlider`, `direction`,\n *  `shownTypes`, `speed` (`time` is transient). One `ViewStateProvider` serves one view. */\nexport interface ProcessMapAnimationProps\n  extends ViewerProps<ProcessMapAnimationData>,\n    ControlsProps<ProcessMapAnimationControls> {\n  /** Start playing when shown. Default false. */\n  autoPlay?: boolean;\n}"
   },
   {
     "name": "ProcessTree",
@@ -2097,14 +2594,21 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/process-tree.tsx",
-    "code": "export interface ProcessTreeViewerProps\n  extends ViewerProps<ProcessTree>,\n    Pick<TreeEditorProps, \"editable\" | \"onChange\" | \"nodeOverlay\" | \"exportKey\" | \"flowProps\"> {}"
+    "code": "/** Props of {@link ProcessTreeViewer}. In the read-only viewer a click on an activity leaf calls\n *  `onSelect` with scope `\"activity\"` (key the activity, data `{ path }`, the leaf's child indices\n *  from the root); right-clicks open `actions` of that scope. A `nodeOverlay` handler of a node\n *  replaces these; the editable viewer emits neither. */\nexport interface ProcessTreeViewerProps\n  extends ViewerProps<ProcessTree>,\n    Pick<TreeEditorProps, \"editable\" | \"onChange\" | \"nodeOverlay\" | \"exportKey\" | \"flowProps\"> {}"
+  },
+  {
+    "name": "ProcessTreeWorkbenchControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/process-tree-workbench.tsx",
+    "code": "/** The state of {@link ProcessTreeWorkbench}, also its view-state keys. */\nexport interface ProcessTreeWorkbenchControls {\n  /** Default \"view\". */\n  mode: ProcessTreeMode;\n}"
   },
   {
     "name": "ProcessTreeWorkbenchProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/process-tree-workbench.tsx",
-    "code": "export interface ProcessTreeWorkbenchProps extends ViewerProps<ProcessTree> {\n  /** Mode shown on mount. Defaults to \"view\". */\n  initialMode?: ProcessTreeMode;\n  /** Fired whenever the current (possibly edited) tree changes. */\n  onTreeChange?: (tree: ProcessTree) => void;\n  /** Host-supplied buttons; receive the current tree. */\n  toolbar?: (tree: ProcessTree) => ReactNode;\n}"
+    "code": "/** The viewer config (`viz`, `onSelect`, ...), `flowProps` and `exportKey` reach the\n *  inner views. View-state key: `mode`. One `ViewStateProvider` serves one view. */\nexport interface ProcessTreeWorkbenchProps\n  extends ViewerProps<ProcessTree>,\n    ControlsProps<ProcessTreeWorkbenchControls> {\n  /** The modes offered, in order; the mode switch is hidden with one. Default both. */\n  modes?: ProcessTreeMode[];\n  /** Fired whenever the current (possibly edited) tree changes. */\n  onTreeChange?: (tree: ProcessTree) => void;\n  /** Host-supplied buttons; receive the current tree. */\n  toolbar?: (tree: ProcessTree) => ReactNode;\n  /** Settings of the React Flow canvas of the inner views (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  /** Export-registry key of the inner views. */\n  exportKey?: string;\n}"
   },
   {
     "name": "ProgressUnit",
@@ -2160,7 +2664,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/reflow/model.ts",
-    "code": "export interface ReflowCell {\n  activity: string;\n  objectType: string;\n  state: ReflowCellState;\n  /** False for a cell Reflow added from a schema route (with expansion). */\n  recorded: boolean;\n  participations: number;\n  /** Fewest and most distinct objects of the type an event of the activity has, over the source log. */\n  minObjects: number;\n  maxObjects: number;\n  determinedBy?: {\n    from: string;\n    reconstruction: {\n      via:\n        | { kind: \"recorded\"; relations: { qualifier: string; reversed: boolean }[] }\n        | { kind: \"image\" }\n        | { kind: \"preimage\" };\n      share: number;\n    };\n  } | null;\n}"
+    "code": "/** One (activity, object type) participation of a Reflow summary. Fields are camelCase as the\n *  library serializes them, unlike the snake_case of most other data types in this package. */\nexport interface ReflowCell {\n  activity: string;\n  objectType: string;\n  state: ReflowCellState;\n  /** False for a cell Reflow added from a schema route (with expansion). */\n  recorded: boolean;\n  participations: number;\n  /** Fewest and most distinct objects of the type an event of the activity has, over the source log. */\n  minObjects: number;\n  maxObjects: number;\n  determinedBy?: {\n    from: string;\n    reconstruction: {\n      via:\n        | { kind: \"recorded\"; relations: { qualifier: string; reversed: boolean }[] }\n        | { kind: \"image\" }\n        | { kind: \"preimage\" };\n      share: number;\n    };\n  } | null;\n}"
   },
   {
     "name": "ReflowCellState",
@@ -2174,7 +2678,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/reflow/ReflowView.tsx",
-    "code": "export interface ReflowControls {\n  theta: number;\n  search: \"heuristic\" | \"exact\";\n  expand: boolean;\n  /** An edited flow layer as (activity, object type) pairs. Absent for the search result. */\n  flow?: [string, string][] | null;\n}"
+    "code": "export interface ReflowControls {\n  /** Share of events a relation must hold for. Engine parameter. Default 0.95. */\n  theta: number;\n  /** Engine parameter. Default \"heuristic\". */\n  search: \"heuristic\" | \"exact\";\n  /** Also write participations a relation determines. Engine parameter. Default false. */\n  expand: boolean;\n  /** An edited flow layer as (activity, object type) pairs; null for the search result. Engine\n   *  parameter. Default null. */\n  flow: [string, string][] | null;\n  /** The inspected cell as (activity, object type). Display setting. Default null. */\n  selected: [string, string] | null;\n}"
   },
   {
     "name": "ReflowMapping",
@@ -2199,10 +2703,10 @@
   },
   {
     "name": "ReflowViewProps",
-    "kind": "interface",
+    "kind": "type",
     "entry": "@r4pm/components",
     "file": "src/reflow/ReflowView.tsx",
-    "code": "export interface ReflowViewProps extends ViewerProps<ReflowSummary> {\n  /** Without them the toolbar shows no settings. */\n  controls?: ReflowControls;\n  onControlsChange?: (next: ReflowControls) => void;\n  /** Toolbar actions at the end, e.g., making the flow log. */\n  toolbarEnd?: ReactNode;\n  /** The flowing cells of the search result, as `activity\\nobjectType` keys. With\n   *  `onControlsChange`, cells can be moved in and out of the flow layer, and the cells that\n   *  differ from these are marked. */\n  searchFlow?: string[];\n}"
+    "code": "/** Props of {@link ReflowView}. `theta`, `search`, `expand` and `flow` are engine parameters:\n *  interactive with `onControlsChange` or `load` unless pinned in `controls` without\n *  `onControlsChange`, else plain text. Selecting a cell calls\n *  `onSelect` with scope `\"reflowCell\"`, key `activity + \"\\n\" + objectType` and data\n *  `{ activity, objectType }`. View-state keys: the fields of {@link ReflowControls}. One\n *  `ViewStateProvider` serves one view. */\nexport type ReflowViewProps = EngineViewProps<ReflowSummary, ReflowControls> & ReflowOptions;"
   },
   {
     "name": "RejectReason",
@@ -2272,7 +2776,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/kit/index.tsx",
-    "code": "export interface SegmentedProps<T extends string> {\n  value: T;\n  options: Option<T>[];\n  onChange: (v: T) => void;\n  /** Small items, for narrow side rails. */\n  compact?: boolean;\n  /** Only the icons; the label becomes the item's name and tooltip. */\n  iconOnly?: boolean;\n  /** Stretch over the available width, items sharing it equally. */\n  fill?: boolean;\n  /** Wrap items onto more rows when they do not fit. */\n  wrap?: boolean;\n  tooltipSide?: \"top\" | \"right\" | \"bottom\" | \"left\";\n  disabled?: boolean;\n  \"aria-label\"?: string;\n}"
+    "code": "export interface SegmentedProps<T extends string> {\n  value: T;\n  options: Option<T>[];\n  onChange: (v: T) => void;\n  /** Small items, for narrow side rails. */\n  compact?: boolean;\n  /** Only the icons; the label becomes the item's name and tooltip. */\n  iconOnly?: boolean;\n  /** Stretch over the available width, items sharing it equally. */\n  fill?: boolean;\n  /** Wrap items onto more rows when they do not fit. */\n  wrap?: boolean;\n  tooltipSide?: \"top\" | \"right\" | \"bottom\" | \"left\";\n  disabled?: boolean;\n  /** Show `aria-label` and the current option as plain text, without the items. Default false. */\n  readOnly?: boolean;\n  \"aria-label\"?: string;\n}"
   },
   {
     "name": "SelectionActionsProps",
@@ -2280,6 +2784,13 @@
     "entry": "@r4pm/components",
     "file": "src/inputs/SelectionActions.tsx",
     "code": "export interface SelectionActionsProps {\n  /** Full set of selectable keys (for All / Invert). */\n  allKeys: string[];\n  value: Set<string>;\n  onChange: (next: Set<string>) => void;\n  size?: \"1\" | \"2\";\n}"
+  },
+  {
+    "name": "ShadedColorResolver",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/oc-declare/VizContext.ts",
+    "code": "/** Resolve a name (activity or object type) to a hex color, in the shade `mode` (default\n *  `\"normal\"`). Unlike the scope-based `ColorResolver` of `ViewerConfig`, it is bound to one scope\n *  and must return a color. */\nexport type ShadedColorResolver = (\n  name: string,\n  mode?: \"normal\" | \"foreground\" | \"light\" | \"surface\",\n) => string;"
   },
   {
     "name": "SignatureObjects",
@@ -2335,7 +2846,7 @@
     "kind": "interface",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/performance-spectrum.tsx",
-    "code": "export interface SpectrumSegment {\n  from: string;\n  to: string;\n  count: number;\n  lines: [number, number][];\n  quartiles: [number, number, number];\n}"
+    "code": "/** One step `from -> to` of the path. */\nexport interface SpectrumSegment {\n  /** Activity at the top of the band. */\n  from: string;\n  /** Activity at the bottom of the band. */\n  to: string;\n  /** Passages of all cases through this step. */\n  count: number;\n  /** Passages to draw as `[time of from, time of to]` in ms. May be a sample (fewer than `count`);\n   *  the view then says how many it drew. */\n  lines: [number, number][];\n  /** 25th, 50th and 75th percentile of the passage durations in ms, over all `count` passages\n   *  (not only `lines`); they set the four color classes. */\n  quartiles: [number, number, number];\n}"
   },
   {
     "name": "SplitKind",
@@ -2573,7 +3084,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/log-variants.tsx",
-    "code": "export interface TraceVariants {\n  activities: string[];\n  act_to_index: Record<string, number>;\n  traces: [number[], number][];\n}"
+    "code": "/** Local view-model of the generated `@r4pm/client` `TraceVariants` (which also carries an\n *  `act_to_index` the view does not need). */\nexport interface TraceVariants {\n  activities: string[];\n  /** Each variant as its activity indices into `activities`, with its number of traces. */\n  traces: [number[], number][];\n}"
   },
   {
     "name": "TransitionData",
@@ -2601,7 +3112,7 @@
     "kind": "type",
     "entry": "@r4pm/components/process-tree",
     "file": "src/process-tree/editor/Editor.tsx",
-    "code": "export type TreeEditorProps = {\n  /** The tree to show, as rust4pm's `ProcessTree` JSON. */\n  tree: ProcessTree;\n  readOnly?: boolean;\n  /** Turn on editing (operator type, add/wrap/delete, rename, reorder). `readOnly` still wins. */\n  editable?: boolean;\n  /** Fired on every structural edit with the new tree. */\n  onChange?: (tree: ProcessTree) => void;\n  /** Cosmetics merged over a node's data at render time. The image export takes over its\n   *  background, border color, border width and opacity. */\n  nodeOverlay?: (id: string, data: OperatorData | LeafData) => TreeNodePresentation | undefined;\n  /** rust4pm's visualization, for the layout and the image export. Defaults to `ViewerConfig.viz`.\n   *  Without one the nodes sit in a row and there is no vector export. */\n  viz?: VizTransport;\n  /** Override to avoid a collision when several trees share one export frame. */\n  exportKey?: string;\n  /** Settings of the React Flow canvas that replace the editor's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  children?: React.ReactNode;\n  className?: string;\n};"
+    "code": "export type TreeEditorProps = {\n  /** The tree to show, as rust4pm's `ProcessTree` JSON. */\n  tree: ProcessTree;\n  readOnly?: boolean;\n  /** Turn on editing (operator type, add/wrap/delete, rename, reorder). `readOnly` still wins. */\n  editable?: boolean;\n  /** Fired on every structural edit with the new tree. */\n  onChange?: (tree: ProcessTree) => void;\n  /** Cosmetics merged over a node's data at render time. `id` is a per-render id; `path` is the\n   *  node's stable position (child indices from the root, [] for the root, as\n   *  `ProcessTreeNodeRef.path`). The image export takes over its background, border color, border\n   *  width and opacity. */\n  nodeOverlay?: (\n    id: string,\n    data: OperatorData | LeafData,\n    path: number[],\n  ) => TreeNodePresentation | undefined;\n  /** rust4pm's visualization, for the layout and the image export. Defaults to `ViewerConfig.viz`.\n   *  Without one the nodes sit in a row and there is no vector export. */\n  viz?: VizTransport;\n  /** Override to avoid a collision when several trees share one export frame. */\n  exportKey?: string;\n  /** Settings of the React Flow canvas that replace the editor's own (see {@link FlowProps}). */\n  flowProps?: FlowProps;\n  children?: React.ReactNode;\n  className?: string;\n};"
   },
   {
     "name": "TreeFlowNode",
@@ -2615,7 +3126,7 @@
     "kind": "type",
     "entry": "@r4pm/components/process-tree",
     "file": "src/process-tree/editor/Editor.tsx",
-    "code": "export type TreeNodePresentation = {\n  className?: string;\n  style?: React.CSSProperties;\n  onClick?: (e: React.MouseEvent) => void;\n};"
+    "code": "export type TreeNodePresentation = {\n  className?: string;\n  style?: React.CSSProperties;\n  onClick?: (e: React.MouseEvent) => void;\n  onContextMenu?: (e: React.MouseEvent) => void;\n};"
   },
   {
     "name": "TreeRequest",
@@ -2636,7 +3147,7 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/shared/type-badges.tsx",
-    "code": "export interface TypeBadgesProps {\n  badges: TypeBadge[];\n  color: (objectType: string) => string;\n  maxWidth?: number;\n}"
+    "code": "export interface TypeBadgesProps {\n  badges: TypeBadge[];\n  /** Color of an object type. Defaults to the `ViewerConfigProvider`'s `colorOf` (scope\n   *  `\"objectType\"`), else the deterministic palette. */\n  color?: KeyColorResolver;\n  maxWidth?: number;\n}"
   },
   {
     "name": "TypeChipProps",
@@ -2776,7 +3287,14 @@
     "kind": "type",
     "entry": "@r4pm/components/charts",
     "file": "src/charts/variant-time-profile.tsx",
-    "code": "export type VariantTimeProfileChartProps = VariantTimingLoaders;"
+    "code": "/** Props of {@link VariantTimeProfileChart}: the loaders (for in-memory data,\n *  `inMemoryVariantTiming(...)`) and the typed controls. View-state keys: the fields of\n *  {@link VariantTimeProfileControls}. One `ViewStateProvider` serves one view. */\nexport type VariantTimeProfileChartProps = VariantTimingLoaders & ControlsProps<VariantTimeProfileControls>;"
+  },
+  {
+    "name": "VariantTimeProfileControls",
+    "kind": "interface",
+    "entry": "@r4pm/components/charts",
+    "file": "src/charts/variant-time-profile.tsx",
+    "code": "/** The selection and display settings of the variant time profile. Also its view-state keys. */\nexport interface VariantTimeProfileControls {\n  /** The variant shown, by its activities; null for the most frequent. Default null. */\n  variant: string[] | null;\n  /** Order of the variant list. Default \"Frequency\". */\n  variantSort: VariantSort;\n  /** The overlaid case; null for none. Default null. */\n  case: string | null;\n  /** Order of the case list. Default \"LogOrder\". */\n  caseSort: CaseSort;\n  /** Legend groups hidden by a click on their entry. Default none. */\n  hiddenSeries: string[];\n  /** How each step's distribution is drawn. Default \"bars\". */\n  distShape: DistributionShape;\n  /** What the transition times are measured from. Default \"zero\". */\n  gapAnchor: GapAnchor;\n}"
   },
   {
     "name": "VariantTimingLoaders",
@@ -2811,14 +3329,14 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/viewer/viewer-config.tsx",
-    "code": "export interface ViewerAction {\n  id: string;\n  label: string;\n  icon?: ComponentType<{ size?: number }>;\n  /** Limit to a target scope (e.g. only \"activity\"); undefined = any element. */\n  scope?: string;\n  run: (target: ViewerTarget) => void;\n}"
+    "code": "export interface ViewerAction {\n  id: string;\n  label: string;\n  icon?: ComponentType<{ size?: number }>;\n  /** Limit to one or more target scopes (e.g., \"activity\"); undefined = any element. */\n  scope?: string | string[];\n  run: (target: ViewerTarget) => void;\n}"
   },
   {
     "name": "ViewerConfig",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/viewer/viewer-config.tsx",
-    "code": "/** Cross-cutting viewer configuration + interactivity, set via `ViewerConfigProvider`; `ViewerProps` may override any field. */\nexport interface ViewerConfig {\n  colorOf?: ColorResolver;\n  format?: ViewerFormat;\n  alignmentStyle?: AlignmentStyle;\n  actions?: ViewerAction[];\n  onSelect?: (target: ViewerTarget) => void;\n  onElementContextMenu?: (target: ViewerTarget, event: { clientX: number; clientY: number }) => void;\n  /** rust4pm's visualization (layout and SVG export of process models) for graph viewers: the\n   *  embedded `wasmViz` or a backend. */\n  viz?: VizTransport;\n  /** How rust4pm routes the edges of process maps (DFG, OC-DFG, OCEL type graph). Unset keeps each\n   *  model's default. */\n  routing?: \"diagonal\" | \"orthogonal\";\n}"
+    "code": "/** Cross-cutting viewer configuration + interactivity, set via `ViewerConfigProvider`; `ViewerProps` may override any field. */\nexport interface ViewerConfig {\n  colorOf?: ColorResolver;\n  format?: ViewerFormat;\n  alignmentStyle?: AlignmentStyle;\n  actions?: ViewerAction[];\n  onSelect?: (target: ViewerTarget) => void;\n  onElementContextMenu?: (target: ViewerTarget, event: { clientX: number; clientY: number }) => void;\n  /** rust4pm's visualization (layout and SVG export of process models) for graph viewers: the\n   *  embedded `wasmViz` or a backend. */\n  viz?: VizTransport;\n  /** How rust4pm routes the edges of process maps (DFG, OC-DFG, OCEL type graph). Unset keeps each\n   *  model's default. */\n  routing?: EdgeRouting;\n}"
   },
   {
     "name": "ViewerExportFrameProps",
@@ -2832,14 +3350,14 @@
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/viewer/viewer-config.tsx",
-    "code": "export interface ViewerFormat {\n  number?: (n: number) => string;\n  date?: (ms: number) => string;\n  duration?: (ms: number) => string;\n}"
+    "code": "export interface ViewerFormat {\n  /** Number formatter. Not yet used by the built-in viewers. */\n  number?: (n: number) => string;\n  date?: (ms: number) => string;\n  /** Date-time formatter, for views that show a time of day; falls back to `date`. */\n  dateTime?: (ms: number) => string;\n  duration?: (ms: number) => string;\n}"
   },
   {
     "name": "ViewerProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/viewer/viewer-config.tsx",
-    "code": "export interface ViewerProps<T> extends ViewerConfig {\n  data: T;\n  /** Source object handle id, for drill-down. */\n  handle?: string;\n}"
+    "code": "export interface ViewerProps<T> extends ViewerConfig {\n  data: T;\n  /** Opaque host id passed through for drill-down; the viewers do not read it. */\n  handle?: string;\n}"
   },
   {
     "name": "ViewerTarget",
@@ -2849,11 +3367,32 @@
     "code": "/** A domain element a host can act on. `scope` is the kind (\"activity\", \"objectType\", ...). */\nexport interface ViewerTarget {\n  scope: string;\n  key: string;\n  data?: unknown;\n}"
   },
   {
+    "name": "ViewLoader",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/viewer/loadable.tsx",
+    "code": "/** Fetches the data of a view for its controls. Called on mount and whenever a control the data\n *  depends on changes; `signal` aborts when a newer request supersedes this one or the view\n *  unmounts. Keep it stable (e.g., `useCallback`): a new function refetches. */\nexport type ViewLoader<D, C> = (controls: C, signal: AbortSignal) => Promise<D>;"
+  },
+  {
+    "name": "ViolationExplorerControls",
+    "kind": "interface",
+    "entry": "@r4pm/components",
+    "file": "src/oc-declare-explorer/ViolationExplorer.tsx",
+    "code": "/** The filter and timeline window of the violation explorer. Also its view-state keys. */\nexport interface ViolationExplorerControls {\n  /** Which violations the table lists. Default \"all\". */\n  show: Show;\n  /** The timeline of a violation's objects: around the violation, or their whole lifetime.\n   *  Default \"focus\". */\n  laneWindow: LaneWindow;\n}"
+  },
+  {
     "name": "ViolationExplorerProps",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/oc-declare-explorer/ViolationExplorer.tsx",
-    "code": "export interface ViolationExplorerProps extends ViewerProps<ArcViolations> {\n  /** The constraint `data` checks. */\n  arc: OCDeclareArc;\n  /** Durations from source events to their first target event. */\n  edgeStats?: EdgeDurations | null;\n  /** The events of the given objects, for a violation's timeline. */\n  loadLanes?: (objectIds: string[]) => Promise<ObjectLane[]>;\n  /** Show an object's process execution, e.g., in a host panel. */\n  onOpenObject?: (objectType: string, id: string) => void;\n}"
+    "code": "/** Props of {@link ViolationExplorer}. Opening an object calls `onOpenObject` and `onSelect`\n *  (scope `\"object\"`, key the object id, data `{ objectType }`). View-state keys: `show`,\n *  `laneWindow`. One `ViewStateProvider` serves one view. */\nexport interface ViolationExplorerProps\n  extends ViewerProps<ArcViolations>,\n    ControlsProps<ViolationExplorerControls> {\n  /** The constraint `data` checks. */\n  arc: OCDeclareArc;\n  /** Durations from source events to their first target event. */\n  edgeStats?: EdgeDurations | null;\n  /** The events of the given objects, for a violation's timeline. */\n  loadLanes?: (objectIds: string[]) => Promise<ObjectLane[]>;\n  /** Show an object's process execution, e.g., in a host panel. */\n  onOpenObject?: (objectType: string, id: string) => void;\n}"
+  },
+  {
+    "name": "ViolationExplorerShow",
+    "kind": "type",
+    "entry": "@r4pm/components",
+    "file": "src/oc-declare-explorer/ViolationExplorer.tsx",
+    "code": "export type ViolationExplorerShow = Show;"
   },
   {
     "name": "ViolationKind",
@@ -2892,17 +3431,17 @@
   },
   {
     "name": "WorkloadCalendarProps",
-    "kind": "interface",
+    "kind": "type",
     "entry": "@r4pm/components",
     "file": "src/overview/workload-calendar.tsx",
-    "code": "export interface WorkloadCalendarProps extends ViewerProps<Workload> {\n  /** What the groups are, e.g., \"Activity\". */\n  groupLabel?: string;\n  /** The attributes the host can group by; with `onControlsChange` and a `groupBy`, a menu offers them. */\n  groupByOptions?: Option<string>[];\n  controls?: WorkloadControls;\n  /** With it, a menu offers `groupByOptions` and a picker the time zones. */\n  onControlsChange?: (next: WorkloadControls) => void;\n}"
+    "code": "/** Props of {@link WorkloadCalendar}. `groupBy` and `timeZone` are engine parameters: their\n *  pickers are interactive with `onControlsChange` or `load` unless pinned in `controls` without\n *  `onControlsChange`. Otherwise `groupBy` shows as plain text and the time-zone picker is hidden\n *  (the toolbar end names the zone). `group` is interactive without a handler, and read-only when\n *  pinned without `onControlsChange`. View-state keys: `groupBy`, `timeZone`, `group`. One `ViewStateProvider` serves\n *  one view. */\nexport type WorkloadCalendarProps = EngineViewProps<Workload, WorkloadControls> & WorkloadOptions;"
   },
   {
     "name": "WorkloadControls",
     "kind": "interface",
     "entry": "@r4pm/components",
     "file": "src/overview/workload-calendar.tsx",
-    "code": "export interface WorkloadControls {\n  /** The attribute the groups are of, one of `groupByOptions`. */\n  groupBy?: string;\n  /** IANA zone the counts are in, or `RECORDED_TIME` for each event's own offset. */\n  timeZone?: string;\n}"
+    "code": "export interface WorkloadControls {\n  /** The attribute the groups are of, one of `groupByOptions`; null for the first. Engine\n   *  parameter. Default null. */\n  groupBy: string | null;\n  /** IANA zone the counts are in, or `RECORDED_TIME` for each event's own offset. Engine\n   *  parameter. Default `RECORDED_TIME`. */\n  timeZone: string;\n  /** The group shown (a `WorkloadGroup.key`); null for all. Display setting. Default null. */\n  group: string | null;\n}"
   },
   {
     "name": "WorkloadGroup",

@@ -1,2 +1,8 @@
 export * from "./model";
-export { ViolationExplorer, type ViolationExplorerProps } from "./ViolationExplorer";
+export {
+  DEFAULT_VIOLATION_EXPLORER_CONTROLS,
+  ViolationExplorer,
+  type ViolationExplorerControls,
+  type ViolationExplorerProps,
+  type ViolationExplorerShow,
+} from "./ViolationExplorer";

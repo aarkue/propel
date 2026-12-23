@@ -5267,13 +5267,13 @@
       "The objects within `depth` hops of `object_id` (through shared events and O2O relations, at most",
       "`max_objects`, default 60), their events (at most `max_events`, default 200, those of the nearest",
       "objects first), and the",
-      "directly-follows edges of each object's lifecycle among those events, laid out. Objects of",
+      "directly-follows edges of each object's lifecycle among those events. Objects of",
       "`exclude_types` (e.g., long-lived master data such as products, which would connect everything)",
       "are left out."
     ],
     "module": "app_bindings::execution_graph",
     "source_path": "app-bindings/src/execution_graph.rs",
-    "source_line": 68,
+    "source_line": 62,
     "args": [
       [
         "ocel",
@@ -5369,14 +5369,14 @@
           }
         },
         "events": {
-          "description": "Sorted by time; `layout.nodes[i]` is the place of `events[i]`",
+          "description": "Sorted by time",
           "type": "array",
           "items": {
             "$ref": "#/$defs/ExecutionEvent"
           }
         },
         "edges": {
-          "description": "`layout.edges[i]` is the route of `edges[i]`",
+          "description": "`from` and `to` index `events`",
           "type": "array",
           "items": {
             "$ref": "#/$defs/ExecutionEdge"
@@ -5391,9 +5391,6 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
-        },
-        "layout": {
-          "$ref": "#/$defs/Layout"
         }
       },
       "required": [
@@ -5402,8 +5399,7 @@
         "events",
         "edges",
         "truncated",
-        "total_events",
-        "layout"
+        "total_events"
       ],
       "$defs": {
         "ExecutionObject": {
@@ -5499,382 +5495,6 @@
             "object_types",
             "objects"
           ]
-        },
-        "Layout": {
-          "description": "One laid-out drawing.",
-          "type": "object",
-          "properties": {
-            "nodes": {
-              "description": "One entry per input node, in [`crate::NodeId`] order.",
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Placement"
-              }
-            },
-            "edges": {
-              "description": "One entry per input edge, in [`crate::EdgeId`] order.",
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/EdgeRoute"
-              }
-            },
-            "bounds": {
-              "description": "Bounding box of every node box, polyline point and label anchor, without padding.",
-              "$ref": "#/$defs/Rect"
-            },
-            "layer_count": {
-              "description": "Number of layers in a layered drawing, or of depth rows in a tidy tree. `0` for an empty\ngraph.",
-              "type": "integer",
-              "format": "uint32",
-              "minimum": 0
-            },
-            "reversed": {
-              "description": "Edges the layering saw the other way round: Those the cycle breaker reversed, plus those\nwith [`crate::Edge::reverse_for_ranking`] (an edge that is both is not listed). Their\npolylines still run source to target.",
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/EdgeId"
-              }
-            },
-            "stats": {
-              "description": "Counters about the run.",
-              "$ref": "#/$defs/LayoutStats"
-            },
-            "junctions": {
-              "description": "Where a merged edge branches off a shared trunk ([`crate::Routing::merge_edges`]), for a\nrenderer to mark with a dot. Empty unless edges were merged.",
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Point"
-              }
-            },
-            "lanes": {
-              "description": "The swimlanes of a drawing with [`crate::GroupLanes::Strict`] lanes, in order along the\norder axis. Empty otherwise.",
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Lane"
-              }
-            }
-          },
-          "required": [
-            "nodes",
-            "edges",
-            "bounds",
-            "layer_count",
-            "reversed",
-            "stats"
-          ]
-        },
-        "Placement": {
-          "description": "Where one node ended up.",
-          "type": "object",
-          "properties": {
-            "center": {
-              "description": "Centre of the node's box, in output space.",
-              "$ref": "#/$defs/Point"
-            },
-            "size": {
-              "description": "The node's size, echoed from the input so a renderer needs only the layout.",
-              "$ref": "#/$defs/Size"
-            },
-            "rank": {
-              "description": "Layer index. `None` for an edgeless node packed into the grid below the layered drawing.",
-              "type": [
-                "integer",
-                "null"
-              ],
-              "format": "int32"
-            },
-            "order": {
-              "description": "Position within the layer. Routing waypoints count too, so two nodes with a long edge's\ntrack between them are two apart.",
-              "type": "integer",
-              "format": "uint32",
-              "minimum": 0
-            }
-          },
-          "required": [
-            "center",
-            "size",
-            "order"
-          ]
-        },
-        "Point": {
-          "description": "A point in output (drawing) space, in px.",
-          "type": "object",
-          "properties": {
-            "x": {
-              "description": "Horizontal coordinate, growing to the right.",
-              "type": "number",
-              "format": "double"
-            },
-            "y": {
-              "description": "Vertical coordinate, growing downwards (SVG convention).",
-              "type": "number",
-              "format": "double"
-            }
-          },
-          "required": [
-            "x",
-            "y"
-          ]
-        },
-        "Size": {
-          "description": "The full extent of an axis-aligned box, in px.",
-          "type": "object",
-          "properties": {
-            "width": {
-              "description": "Extent along `x`.",
-              "type": "number",
-              "format": "double"
-            },
-            "height": {
-              "description": "Extent along `y`.",
-              "type": "number",
-              "format": "double"
-            }
-          },
-          "required": [
-            "width",
-            "height"
-          ]
-        },
-        "EdgeRoute": {
-          "description": "How one edge was drawn.",
-          "type": "object",
-          "properties": {
-            "points": {
-              "description": "Border-to-border polyline, source first. At least two points for a routed edge, four for\na [`RouteKind::SelfLoop`] and none for [`RouteKind::Unrouted`].",
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Point"
-              }
-            },
-            "source_port": {
-              "description": "Where the polyline leaves the source node, or `None` when there is no polyline.",
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/PortInfo"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "target_port": {
-              "description": "Where the polyline enters the target node, or `None` when there is no polyline.",
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/PortInfo"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "kind": {
-              "description": "What kind of route this is.",
-              "$ref": "#/$defs/RouteKind"
-            },
-            "label_anchor": {
-              "description": "Where to centre this edge's label, when [`crate::Edge::label_size`] is set.",
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/Point"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "points",
-            "kind"
-          ]
-        },
-        "PortInfo": {
-          "description": "How an edge attaches to one of its nodes.",
-          "type": "object",
-          "properties": {
-            "point": {
-              "description": "The point on the node's border the polyline starts (or ends) at.",
-              "$ref": "#/$defs/Point"
-            },
-            "side": {
-              "description": "Which border that is, in output space. For an end placed by a port hint\n([`crate::Edge::source_port`] / [`crate::Edge::target_port`]), the hinted border.",
-              "$ref": "#/$defs/Side"
-            },
-            "offset": {
-              "description": "Signed distance in px along the border from its middle to [`PortInfo::point`]. Positive\nis down on the left and right borders and right on the top and bottom borders.",
-              "type": "number",
-              "format": "double"
-            }
-          },
-          "required": [
-            "point",
-            "side",
-            "offset"
-          ]
-        },
-        "Side": {
-          "description": "One border of a node's bounding box.\n\nIn [`crate::layout::PortInfo`] sides are in output space, so `Top` is the smaller-`y` border\nwhatever the [`crate::Direction`].",
-          "oneOf": [
-            {
-              "description": "The larger-`x` border.",
-              "type": "string",
-              "const": "right"
-            },
-            {
-              "description": "The smaller-`x` border.",
-              "type": "string",
-              "const": "left"
-            },
-            {
-              "description": "The smaller-`y` border.",
-              "type": "string",
-              "const": "top"
-            },
-            {
-              "description": "The larger-`y` border.",
-              "type": "string",
-              "const": "bottom"
-            }
-          ]
-        },
-        "RouteKind": {
-          "description": "How an edge was routed.",
-          "oneOf": [
-            {
-              "description": "A route between two adjacent layers, with no routing waypoints.",
-              "type": "string",
-              "const": "direct"
-            },
-            {
-              "description": "A long edge, routed through a chain of waypoints.",
-              "type": "object",
-              "properties": {
-                "chained": {
-                  "type": "object",
-                  "properties": {
-                    "spans": {
-                      "description": "How many layer gaps it crosses (always `> 1`).",
-                      "type": "integer",
-                      "format": "uint32",
-                      "minimum": 0
-                    }
-                  },
-                  "required": [
-                    "spans"
-                  ]
-                }
-              },
-              "required": [
-                "chained"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "description": "An edge from a node to itself, drawn as a rounded bump out of one of its borders\n([`crate::SelfLoopOptions`]). Loops on one node nest by edge order.",
-              "type": "string",
-              "const": "selfloop"
-            },
-            {
-              "description": "One lane of a bundle: several edges sharing a source and a target, routed once as a single\ncorridor and then spread into parallel lanes.",
-              "type": "object",
-              "properties": {
-                "bundled": {
-                  "type": "object",
-                  "properties": {
-                    "lane": {
-                      "description": "Index of this edge's lane within its bundle, in edge order.",
-                      "type": "integer",
-                      "format": "uint32",
-                      "minimum": 0
-                    }
-                  },
-                  "required": [
-                    "lane"
-                  ]
-                }
-              },
-              "required": [
-                "bundled"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "description": "No polyline of at least two points. The layered pipeline does not return it.",
-              "type": "string",
-              "const": "unrouted"
-            }
-          ]
-        },
-        "Rect": {
-          "description": "An axis-aligned rectangle from its top-left `min` to its bottom-right `max`. The default is\nthe empty rectangle at the origin.",
-          "type": "object",
-          "properties": {
-            "min": {
-              "description": "Smallest `x` and `y`.",
-              "$ref": "#/$defs/Point"
-            },
-            "max": {
-              "description": "Largest `x` and `y`.",
-              "$ref": "#/$defs/Point"
-            }
-          },
-          "required": [
-            "min",
-            "max"
-          ]
-        },
-        "EdgeId": {
-          "description": "Index of an edge in [`Graph::edges`].",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        },
-        "LayoutStats": {
-          "description": "Counters from the run that produced a [`Layout`].",
-          "type": "object",
-          "properties": {
-            "dummy_count": {
-              "description": "Routing waypoints (dummy nodes) the long edges were cut into.",
-              "type": "integer",
-              "format": "uint32",
-              "minimum": 0
-            }
-          },
-          "required": [
-            "dummy_count"
-          ]
-        },
-        "Lane": {
-          "description": "One swimlane: a strip across the whole drawing that holds one group's nodes.",
-          "type": "object",
-          "properties": {
-            "group": {
-              "description": "The group the lane holds, or `None` for the lane of nodes without a group.",
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/GroupId"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "rect": {
-              "description": "The lane's rectangle. Adjacent lanes share their border, halfway across the gap between\ntheir nodes, and every lane spans the drawing's full extent along the layer axis.",
-              "$ref": "#/$defs/Rect"
-            }
-          },
-          "required": [
-            "rect"
-          ]
-        },
-        "GroupId": {
-          "description": "A lane group. Nodes sharing one are drawn in a lane of their own.\n\nGroups are opaque ids, only compared and ordered. Lanes appear only when nodes carry at least\ntwo distinct groups (see [`Node::group`]).",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
         }
       }
     }
@@ -7926,7 +7546,7 @@
     ],
     "module": "app_bindings::execution_graph",
     "source_path": "app-bindings/src/execution_graph.rs",
-    "source_line": 222,
+    "source_line": 185,
     "args": [
       [
         "ocel",

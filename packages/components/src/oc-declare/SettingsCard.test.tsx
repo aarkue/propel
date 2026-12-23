@@ -1,14 +1,14 @@
 import { Theme } from "@r4pm/components/ui";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ControlsCard, type ControlsCardProps } from "./ControlsCard";
+import { SettingsCard, type SettingsCardProps } from "./SettingsCard";
 
 const color = () => "#888888";
 const noop = () => {};
 const objectTypes = Array.from({ length: 300 }, (_, i) => `ot${String(i).padStart(3, "0")}`);
 
-const props: ControlsCardProps = {
-  direction: "RIGHT",
+const props: SettingsCardProps = {
+  direction: "LR",
   onDirectionChange: noop,
   textLabels: false,
   onTextLabelsChange: noop,
@@ -25,14 +25,14 @@ const props: ControlsCardProps = {
   objectTypeColor: color,
 };
 
-const render = (p: Partial<ControlsCardProps> = {}) =>
+const render = (p: Partial<SettingsCardProps> = {}) =>
   renderToStaticMarkup(
     <Theme>
-      <ControlsCard {...props} {...p} />
+      <SettingsCard {...props} {...p} />
     </Theme>,
   );
 
-describe("ControlsCard", () => {
+describe("SettingsCard", () => {
   it("shows object types as one picker button, also for hundreds of types", () => {
     const html = render();
     expect(html).toContain("295/300 shown");

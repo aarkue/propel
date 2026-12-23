@@ -1,8 +1,10 @@
 import { Text } from "@r4pm/components/ui";
 import { fmtInt, Metric, MetricRow, Section } from "./kit";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
 import { LuClock, LuHash, LuToggleRight, LuType } from "react-icons/lu";
 import type { StaticViewerProps } from "./viewer/viewer-config";
+import type { ControlsProps } from "./viewer/loadable";
+import { useControls } from "./viewer/view-state";
 import { RankedBarList } from "./shared/RankedBarList";
 
 /** OCEL per-type event/object counts. Local view-model; structurally assignable to/from the
@@ -29,8 +31,9 @@ function sum(counts: Record<string, number>): number {
   return Object.values(counts).reduce((s, n) => s + (n ?? 0), 0);
 }
 
-type Scope = "event" | "object";
-type Selected = { scope: Scope; type: string } | null;
+/** Which side of the OCEL a type belongs to. */
+export type OCELCountScope = "event" | "object";
+type Scope = OCELCountScope;
 
 // Icon + accent per value-type, so an attribute's kind reads at a glance on its chip.
 const TYPE_META: Record<string, { Icon: typeof LuHash; color: string }> = {
@@ -109,36 +112,56 @@ function AttributeDetail({
   );
 }
 
+/** The selected type and attribute of the count view. Also its view-state keys. */
+export interface OCELCountInfoControls {
+  /** The type whose attributes show; null for none. Default null. */
+  selected: { scope: OCELCountScope; type: string } | null;
+  /** The attribute whose value stats show (with `renderAttributeDetail`). Default null. */
+  attribute: string | null;
+}
+
+export const DEFAULT_OCEL_COUNT_INFO_CONTROLS: OCELCountInfoControls = { selected: null, attribute: null };
+
+/** Props of {@link OCELCountInfo}. View-state keys: `selected`, `attribute`. One
+ *  `ViewStateProvider` serves one view. */
+export type OCELCountInfoProps = StaticViewerProps<OCELTypeStats> &
+  ControlsProps<OCELCountInfoControls> & {
+    attributes?: OCELTypeAttributes;
+    /** When provided, attribute chips become clickable and this renders the value-stats detail for the
+     *  active `(scope, type, attribute)` below the chips. A single-attribute type auto-expands. */
+    renderAttributeDetail?: (scope: OCELCountScope, type: string, attribute: string) => ReactNode;
+  };
+
 /** OCEL event/object counts per type. When `attributes` is provided, each type row is clickable
  *  and reveals that type's declared attributes in a detail strip below the columns. */
 export function OCELCountInfo({
   data,
   attributes,
   renderAttributeDetail,
-}: StaticViewerProps<OCELTypeStats> & {
-  attributes?: OCELTypeAttributes;
-  /** When provided, attribute chips become clickable and this renders the value-stats detail for the
-   *  active `(scope, type, attribute)` below the chips. A single-attribute type auto-expands. */
-  renderAttributeDetail?: (scope: Scope, type: string, attribute: string) => ReactNode;
-}) {
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
+}: OCELCountInfoProps) {
   const numEvents = useMemo(() => sum(data.event_type_counts), [data]);
   const numObjects = useMemo(() => sum(data.object_type_counts), [data]);
-  const [selected, setSelected] = useState<Selected>(null);
-  const [activeAttr, setActiveAttr] = useState<string | null>(null);
+  const [controls, set] = useControls(DEFAULT_OCEL_COUNT_INFO_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const { selected, attribute: activeAttr } = controls;
 
   const clickable = attributes != null;
   const interactiveAttrs = renderAttributeDetail != null;
   const pick = (scope: Scope) => (type: string) => {
     const same = selected && selected.scope === scope && selected.type === type;
-    if (same) {
-      setSelected(null);
-      setActiveAttr(null);
-      return;
-    }
+    if (same) return set({ selected: null, attribute: null });
     const attrs = attributes?.[scope]?.[type] ?? [];
-    setSelected({ scope, type });
     // Auto-expand when a type has a single attribute, so its stats show without an extra click.
-    setActiveAttr(interactiveAttrs && attrs.length === 1 ? attrs[0].name : null);
+    set({
+      selected: { scope, type },
+      attribute: interactiveAttrs && attrs.length === 1 ? attrs[0].name : null,
+    });
   };
 
   const selectedAttrs = selected ? (attributes?.[selected.scope]?.[selected.type] ?? []) : null;
@@ -191,7 +214,7 @@ export function OCELCountInfo({
           <AttributeDetail
             attrs={selectedAttrs}
             onAttributeClick={
-              interactiveAttrs ? (attr) => setActiveAttr((cur) => (cur === attr ? null : attr)) : undefined
+              interactiveAttrs ? (attr) => set({ attribute: activeAttr === attr ? null : attr }) : undefined
             }
             activeAttr={activeAttr ?? undefined}
           />

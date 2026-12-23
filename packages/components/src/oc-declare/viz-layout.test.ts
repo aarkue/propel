@@ -56,7 +56,7 @@ const ARCS: OCDeclareArc[] = [
     label: { each: [], any: [S("order")], all: [] },
   },
 ];
-const OPTIONS = declareBuildOptions({ direction: "RIGHT", textLabels: true, combineEfEp: true });
+const OPTIONS = declareBuildOptions({ direction: "LR", textLabels: true, combineEfEp: true });
 
 async function laidOut(model: DeclareFlowModel) {
   const { arcs, edgeIds } = modelArcs(model);
@@ -83,7 +83,7 @@ async function laidOut(model: DeclareFlowModel) {
 
 describe("declareBuildOptions", () => {
   it("maps the view settings onto rust4pm's build options", () => {
-    expect(declareBuildOptions({ direction: "DOWN", textLabels: false, combineEfEp: false })).toEqual({
+    expect(declareBuildOptions({ direction: "TB", textLabels: false, combineEfEp: false })).toEqual({
       direction: "topbottom",
       labels: "dots",
       merge_mirrored_arcs: false,
@@ -211,7 +211,7 @@ describe("rust4pm layout refs", () => {
     };
     const { arcs, extraActivities } = modelArcs(model);
     expect(extraActivities).toEqual(["x"]);
-    const options = { ...declareBuildOptions({ direction: "RIGHT", textLabels: false, combineEfEp: true }) };
+    const options = { ...declareBuildOptions({ direction: "LR", textLabels: false, combineEfEp: true }) };
     const laid = await layoutModel(wasmViz, "oc_declare", arcs, {
       ...options,
       extra_activities: extraActivities,

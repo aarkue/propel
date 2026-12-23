@@ -125,8 +125,8 @@ pnpm --filter @r4pm/components dev        # local gallery (storybook dev)
 pnpm --filter @r4pm/components showcase   # static build -> storybook-static/
 ```
 
-Start with **Getting Started > Sizing & Layout**, **Viewer Configuration**, **Coloring**,
-**Graph Layout** and **Image Export**. **Getting Started > Changelog** and `CHANGELOG.md` list the
+Start with **Getting Started > Sizing**, **Viewer Configuration**, **Controls**, **Coloring** and
+**Graph Layout & Export**. **Getting Started > Changelog** and `CHANGELOG.md` list the
 breaking changes and new features of each release.
 
 ### For coding agents

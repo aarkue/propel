@@ -3,7 +3,7 @@ import { MOVE_TERMS, moveColor } from "./move-terms";
 import { ActivityChip, SVG_PILL_H } from "./ActivitySequence";
 import { svgEl, serializeSvg, SVG_NS } from "../dfg/util/svg-export";
 import { useRegisterExport, type VectorExportSource } from "../viewer/export";
-import { useColorOf } from "../viewer/viewer-config";
+import { useColorOf, type KeyColorResolver } from "../viewer/viewer-config";
 import { isDarkMode } from "../viewer/dark-mode";
 import {
   MoveGlyphIcon,
@@ -542,8 +542,8 @@ export function DeviationAlignmentStrip({
   singleLine,
 }: {
   moves: ResolvedMove[];
-  /** Per-activity chip color; defaults to the ambient `ViewerConfig` colorOf (scope "activity"). */
-  colorOf?: (activity: string) => string;
+  /** Color of an activity; defaults to the ambient `ViewerConfig` colorOf (scope "activity"). */
+  colorOf?: KeyColorResolver;
   exportKey?: string;
   singleLine?: boolean;
 }) {

@@ -1,39 +1,42 @@
 import { Flex, Text } from "@r4pm/components/ui";
 import { type ReactNode, useCallback, useMemo } from "react";
-import { fmtInt, LegendItem, Metric, MetricRow } from "../kit";
-import { useViewSetting } from "../viewer/view-state";
+import { fmtInt, LegendItem } from "../kit";
+import { isFixedControl, useControls } from "../viewer/view-state";
 import { type FlowProps, useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
+import { DEFAULT_DFG_DIFF_CONTROLS, type DfgDiffControls } from "./controls";
 import type { Dfg } from "../viz/types";
 import { DfgGraph } from "./DfgGraph";
 import { colorToHex, shadeHex } from "./util/colors";
-import { DFG_END_ID, DFG_START_ID, type DfgArc, type DfgMetric } from "./util/dfg-model";
+import { DFG_END_ID, DFG_START_ID, type DfgArc } from "./util/dfg-model";
+import type { ComparedArc, DfgComparison } from "./compare";
 import { type ArcLook, caseArcs, type DfgSource } from "./viz-layout";
 
-export interface ComparedArc {
-  kind: "follows" | "start" | "end";
-  from: string;
-  to: string;
-  a: number;
-  b: number;
-}
+export { type ComparedArc, compareDfgs, type DfgComparison } from "./compare";
 
-export interface DfgComparison {
-  a_label: string;
-  b_label: string;
-  a_cases: number;
-  b_cases: number;
-  /** The case start that separates the periods, when comparing periods. */
-  split_ms?: number | null;
-  activities: { activity: string; a: number; b: number }[];
-  arcs: ComparedArc[];
-}
-
+/** View-state keys ({@link DfgDiffControls}): `direction`, `edgeSlider`. One `ViewStateProvider`
+ *  serves one view. */
 export interface DfgDiffViewerProps extends ViewerProps<DfgComparison> {
-  /** A caveat shown under the summary. */
+  /** A caveat shown at the bottom left of the canvas. */
   note?: ReactNode;
+  /** Controlled fields of the view's state; every field left out is kept by the view. */
+  controls?: Partial<DfgDiffControls>;
+  /** Start values of the fields that are not controlled, like `defaultValue` on an input. A value
+   *  in the view state takes precedence. Read on the first render only. */
+  defaultControls?: Partial<DfgDiffControls>;
+  /** Called with the full state on every change, controlled fields included. */
+  onControlsChange?: (next: DfgDiffControls) => void;
+  /** Show the settings card (direction, edge slider). Default true. */
+  settings?: boolean;
+  /** Show the legend (the two sides, the arc colors). Default true. */
+  legend?: boolean;
   /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */
   flowProps?: FlowProps;
+  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */
+  exportKey?: string;
 }
+
+// `arcLook` replaces the metric (DfgGraph then ignores it and hides its picker).
+const noMetricChange = () => {};
 
 const MORE = colorToHex("orange");
 const LESS = colorToHex("blue");
@@ -67,21 +70,27 @@ function changeLabel(fa: number, fb: number): string {
 }
 
 /**
- * The DFG of two logs (or periods) on one layout. Each arc is compared by its occurrences per case,
- * so logs of different size compare fairly: orange arcs are more frequent in B, blue arcs
- * less, and the line width grows with the size of the change.
+ * The DFGs of two logs (or periods) on one layout. Arcs are compared by their occurrences per case,
+ * or by raw occurrences without `a_cases`/`b_cases`. Orange arcs occur more often in B and blue
+ * arcs less often. The line width grows with the change. {@link compareDfgs} builds the
+ * comparison from two DFGs.
+ * Honors: colorOf, onSelect (activity), actions, onElementContextMenu, viz, routing.
  */
 export function DfgDiffViewer(props: DfgDiffViewerProps) {
-  const { data, note, flowProps } = props;
+  const { data, note, settings, legend: showLegend = true, flowProps, exportKey } = props;
   const cfg = useViewerConfig(props);
-  const [metric, setMetric] = useViewSetting<DfgMetric>("metric", "count");
+  const [controls, setControls] = useControls(DEFAULT_DFG_DIFF_CONTROLS, props);
   const dfg = useMemo(() => unionDfg(data), [data]);
   const source = useMemo<DfgSource>(() => ({ kind: "dfg", data: dfg }), [dfg]);
   const arcs = useMemo(() => caseArcs(dfg), [dfg]);
   const byId = useMemo(() => new Map(data.arcs.map((a) => [arcId(a.kind, a.from, a.to), a])), [data.arcs]);
+  const perCase = data.a_cases != null && data.b_cases != null;
   const share = useCallback(
-    (a: ComparedArc) => [a.a / Math.max(1, data.a_cases), a.b / Math.max(1, data.b_cases)] as const,
-    [data.a_cases, data.b_cases],
+    (a: ComparedArc) =>
+      perCase
+        ? ([a.a / Math.max(1, data.a_cases ?? 1), a.b / Math.max(1, data.b_cases ?? 1)] as const)
+        : ([a.a, a.b] as const),
+    [perCase, data.a_cases, data.b_cases],
   );
   const maxDelta = useMemo(
     () => data.arcs.reduce((m, a) => Math.max(m, Math.abs(share(a)[1] - share(a)[0])), 1e-9),
@@ -123,18 +132,43 @@ export function DfgDiffViewer(props: DfgDiffViewerProps) {
       down: down && delta(down) < 0 ? { arc: down, d: delta(down) } : undefined,
     };
   }, [data.arcs, share]);
-  const pp = (d: number) => `${d > 0 ? "+" : ""}${(d * 100).toFixed(1)} pp`;
+  const change = (d: number) => {
+    const n = perCase ? d * 100 : d;
+    return `${n > 0 ? "+" : ""}${Math.abs(n) < 10 ? n.toFixed(1) : fmtInt(Math.round(n))}`;
+  };
+  const arcName = (a: ComparedArc) => `${a.from} → ${a.to}`;
 
   const legend = (
     <Flex direction="column" gap="2" p="2">
-      <Side letter="A" label={data.a_label} cases={data.a_cases} />
-      <Side letter="B" label={data.b_label} cases={data.b_cases} />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+        {perCase && <Stat label="Cases in A" value={fmtInt(data.a_cases ?? 0)} />}
+        {perCase && <Stat label="Cases in B" value={fmtInt(data.b_cases ?? 0)} />}
+        <Stat label="Only in A" value={fmtInt(summary.onlyA)} hint="arcs" />
+        <Stat label="Only in B" value={fmtInt(summary.onlyB)} hint="arcs" />
+        {summary.up && (
+          <Stat
+            wide
+            label={`Largest increase${perCase ? " per 100 cases" : ""}`}
+            value={change(summary.up.d)}
+            color="var(--orange-11)"
+            hint={arcName(summary.up.arc)}
+          />
+        )}
+        {summary.down && (
+          <Stat
+            wide
+            label={`Largest decrease${perCase ? " per 100 cases" : ""}`}
+            value={change(summary.down.d)}
+            color="var(--blue-11)"
+            hint={arcName(summary.down.arc)}
+          />
+        )}
+      </div>
       <span style={{ height: 1, background: "var(--gray-a5)" }} />
+      <Side letter="A" label={data.a_label} />
+      <Side letter="B" label={data.b_label} />
       <LegendItem color={MORE} label="More often in B" shape="line" />
       <LegendItem color={LESS} label="Less often in B" shape="line" />
-      <Text size="1" color="gray" style={{ lineHeight: 1.35 }}>
-        Labels: change in occurrences per case. Width: size of the change.
-      </Text>
     </Flex>
   );
 
@@ -143,55 +177,72 @@ export function DfgDiffViewer(props: DfgDiffViewerProps) {
       source={source}
       arcs={arcs}
       activityCounts={dfg.activities}
-      metric={metric}
-      setMetric={setMetric}
-      hasPerformanceData={false}
+      metric="count"
+      onMetricChange={noMetricChange}
+      direction={controls.direction}
+      onDirectionChange={(direction) => setControls({ direction })}
+      edgeSlider={controls.edgeSlider}
+      onEdgeSliderChange={(edgeSlider) => setControls({ edgeSlider })}
+      fixed={{
+        direction: isFixedControl(props.controls, props.onControlsChange, "direction"),
+        edgeSlider: isFixedControl(props.controls, props.onControlsChange, "edgeSlider"),
+      }}
+      settings={settings}
       activityColor={actHex}
       activityForeground={actForeground}
-      topRightExtra={legend}
+      topRightExtra={showLegend ? legend : undefined}
       onSelect={cfg.onSelect}
+      actions={cfg.actions}
+      onElementContextMenu={cfg.onElementContextMenu}
       viz={cfg.viz}
       routing={cfg.routing}
       arcLook={arcLook}
       flowProps={flowProps}
+      exportKey={exportKey}
     />
   );
 
   return (
-    <Flex direction="column" style={{ height: "100%", minHeight: 0 }}>
-      <div style={{ padding: "14px 16px 10px", borderBottom: "1px solid var(--gray-a3)" }}>
-        <MetricRow>
-          <Metric label="Cases in A" value={fmtInt(data.a_cases)} hint={data.a_label} />
-          <Metric label="Cases in B" value={fmtInt(data.b_cases)} hint={data.b_label} />
-          <Metric label="Arcs only in A" value={fmtInt(summary.onlyA)} hint="gone in B" />
-          <Metric label="Arcs only in B" value={fmtInt(summary.onlyB)} hint="new in B" />
-          {summary.up && (
-            <Metric
-              label="Biggest increase"
-              value={<span style={{ color: "var(--orange-11)" }}>{pp(summary.up.d)}</span>}
-              hint={`${summary.up.arc.from} → ${summary.up.arc.to}`}
-            />
-          )}
-          {summary.down && (
-            <Metric
-              label="Biggest decrease"
-              value={<span style={{ color: "var(--blue-11)" }}>{pp(summary.down.d)}</span>}
-              hint={`${summary.down.arc.from} → ${summary.down.arc.to}`}
-            />
-          )}
-        </MetricRow>
-        {note && (
-          <Text as="p" size="1" color="gray" mt="2">
-            {note}
-          </Text>
-        )}
-      </div>
-      <div style={{ flex: 1, minHeight: 0, position: "relative" }}>{graph}</div>
-    </Flex>
+    <div style={{ height: "100%", minHeight: 0, position: "relative" }}>
+      {graph}
+      {note && (
+        <Text
+          size="1"
+          color="gray"
+          style={{ position: "absolute", left: 12, bottom: 10, maxWidth: 420, pointerEvents: "none" }}
+        >
+          {note}
+        </Text>
+      )}
+    </div>
   );
 }
 
-function Side({ letter, label, cases }: { letter: string; label: string; cases: number }) {
+function Stat(props: { label: string; value: string; hint?: string; color?: string; wide?: boolean }) {
+  return (
+    <div
+      style={{
+        gridColumn: props.wide ? "span 2" : undefined,
+        padding: "3px 6px",
+        borderRadius: 6,
+        background: "var(--gray-a2)",
+        minWidth: 0,
+      }}
+    >
+      <Text as="div" size="1" color="gray" style={{ fontSize: 10, lineHeight: "14px" }}>
+        {props.label}
+      </Text>
+      <Text as="div" size="2" truncate title={props.hint}>
+        <span style={{ fontWeight: 600, color: props.color, fontVariantNumeric: "tabular-nums" }}>
+          {props.value}
+        </span>
+        {props.hint && <span style={{ fontSize: 11, color: "var(--gray-11)" }}> {props.hint}</span>}
+      </Text>
+    </div>
+  );
+}
+
+function Side({ letter, label }: { letter: string; label: string }) {
   return (
     <Flex align="center" gap="2" style={{ minWidth: 0 }}>
       <span
@@ -211,14 +262,9 @@ function Side({ letter, label, cases }: { letter: string; label: string; cases: 
       >
         {letter}
       </span>
-      <Flex direction="column" style={{ minWidth: 0 }}>
-        <Text size="1" weight="medium" truncate title={label}>
-          {label}
-        </Text>
-        <Text size="1" color="gray">
-          {fmtInt(cases)} cases
-        </Text>
-      </Flex>
+      <Text size="1" weight="medium" truncate title={label}>
+        {label}
+      </Text>
     </Flex>
   );
 }

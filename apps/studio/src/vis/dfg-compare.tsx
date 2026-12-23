@@ -28,12 +28,12 @@ const MODES: Option<Mode>[] = [
   {
     value: "periods",
     label: "Two periods of a log",
-    description: "Cases starting before a date (A) against cases starting from it (B).",
+    description: "Cases that start before a date (A) or on or after it (B).",
   },
   {
     value: "logs",
     label: "Two logs",
-    description: "Any two event logs, e.g., a log and a filtered copy of it.",
+    description: "Two event logs, e.g., a log and a filtered copy.",
   },
 ];
 interface Settings {
@@ -141,7 +141,7 @@ function DfgComparePanel(props: IDockviewPanelProps) {
         ) : s.mode === "logs" && logs.length < 2 ? (
           <EmptyState
             title="One event log loaded"
-            description="Load a second log, derive one with a transform, or compare two periods of this log."
+            description="Load a second log or compare two periods of this log."
           />
         ) : query.error ? (
           <ErrorState error={query.error} onRetry={() => query.refetch()} />
@@ -152,18 +152,14 @@ function DfgComparePanel(props: IDockviewPanelProps) {
             title={`No cases in ${query.data.a_cases === 0 ? "A" : "B"}`}
             description={
               s.mode === "periods"
-                ? "No case starts on this side of the split. Pick a date inside the log."
+                ? "Pick a date within the time range of the log."
                 : "This log has no cases."
             }
           />
         ) : (
           <DfgDiffViewer
             data={withLabels(query.data)}
-            note={
-              s.mode === "periods"
-                ? "Cases that start late in B may still be running when the log ends, so their later arcs and end arcs look rarer there."
-                : undefined
-            }
+            note={s.mode === "periods" ? "Cases in B might still be running when the log ends." : undefined}
           />
         )}
       </div>
@@ -174,7 +170,7 @@ function DfgComparePanel(props: IDockviewPanelProps) {
 export const vis = definePanel({
   type: "dfgCompare",
   name: "DFG Comparison",
-  description: "Two logs or two periods on one DFG, with arcs colored by the change in occurrences per case.",
+  description: "The DFGs of two logs or of two periods of one log.",
   category: "activities",
   tags: ["variants"],
   icon: PiGitDiff,

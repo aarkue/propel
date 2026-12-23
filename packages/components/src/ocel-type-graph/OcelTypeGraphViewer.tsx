@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { OptionMenu, Toolbar } from "../kit";
-import { useViewSetting } from "../viewer/view-state";
+import { OptionMenu, ReadOnlyValue, Toolbar } from "../kit";
+import type { ControlsProps } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
 import {
   OcelTypeGraph,
   type OcelTypeGraphEdge,
@@ -9,7 +10,25 @@ import {
 } from "./OcelTypeGraph";
 import { TypeScopeSelector } from "./TypeScopeSelector";
 
-export interface OcelTypeGraphViewerProps extends Omit<OcelTypeGraphProps, "visibleNodeIds"> {
+/** The scope and relation mode of the type graph viewer. Also its view-state keys. */
+export interface OcelTypeGraphControls {
+  /** The node ids shown; null for the `autoObjectTypes` object types with the most objects and
+   *  their event types. A list that matches no node falls back to null. Default null. */
+  types: string[] | null;
+  /** One arc per qualifier, or one per pair of types. Default "qualified". */
+  relations: "qualified" | "merged";
+}
+
+export const DEFAULT_OCEL_TYPE_GRAPH_CONTROLS: OcelTypeGraphControls = {
+  types: null,
+  relations: "qualified",
+};
+
+/** Props of {@link OcelTypeGraphViewer}. View-state keys: `types`, `relations`. One
+ *  `ViewStateProvider` serves one view. */
+export interface OcelTypeGraphViewerProps
+  extends Omit<OcelTypeGraphProps, "visibleNodeIds">,
+    ControlsProps<OcelTypeGraphControls> {
   /** Initially shown object types, the ones with the most objects. Default 3. */
   autoObjectTypes?: number;
 }
@@ -45,10 +64,19 @@ export function OcelTypeGraphViewer({
   edges,
   autoObjectTypes = 3,
   colorOf,
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
   ...graphProps
 }: OcelTypeGraphViewerProps) {
   const auto = useMemo(() => computeAuto(nodes, edges, autoObjectTypes), [nodes, edges, autoObjectTypes]);
-  const [picked, setPicked] = useViewSetting<string[] | null>("types", null);
+  const [controls, set] = useControls(DEFAULT_OCEL_TYPE_GRAPH_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const picked = controls.types;
+  const setPicked = (types: string[] | null) => set({ types });
   // A selection saved for another OCEL matches no node here.
   const valid =
     picked && (picked.length === 0 || picked.some((id) => nodes.some((n) => n.id === id))) ? picked : null;
@@ -63,7 +91,8 @@ export function OcelTypeGraphViewer({
   const objectCount = nodes.filter((n) => n.kind === "object").length;
   const limited = isAuto && objectCount > autoObjectTypes;
 
-  const [relations, setRelations] = useViewSetting<"qualified" | "merged">("relations", "qualified");
+  const { relations } = controls;
+  const setRelations = (relations: OcelTypeGraphControls["relations"]) => set({ relations });
   const collapseQualifiers = relations === "merged";
   const displayEdges = useMemo(
     () => (collapseQualifiers ? collapseByPair(edges) : edges),
@@ -81,14 +110,21 @@ export function OcelTypeGraphViewer({
           )
         }
       >
-        <TypeScopeSelector
-          items={items}
-          value={scope}
-          onChange={(next) => setPicked([...next])}
-          onResetAuto={() => setPicked(null)}
-          isAuto={isAuto}
-          colorOf={colorOf}
-        />
+        {isFixedControl(controlled, onControlsChange, "types") ? (
+          <ReadOnlyValue
+            label="Types"
+            value={scope.size === items.length ? "All" : `${scope.size} of ${items.length}`}
+          />
+        ) : (
+          <TypeScopeSelector
+            items={items}
+            value={scope}
+            onChange={(next) => setPicked([...next])}
+            onResetAuto={() => setPicked(null)}
+            isAuto={isAuto}
+            colorOf={colorOf}
+          />
+        )}
         <OptionMenu
           label="Relations"
           value={relations}
@@ -97,6 +133,7 @@ export function OcelTypeGraphViewer({
             { value: "merged", label: "Merged", description: "One arc per pair of types" },
           ]}
           onChange={setRelations}
+          readOnly={isFixedControl(controlled, onControlsChange, "relations")}
         />
       </Toolbar>
       <div style={{ flex: 1, minHeight: 0 }}>

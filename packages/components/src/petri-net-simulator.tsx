@@ -18,9 +18,12 @@ import {
   baseElements,
   normalizePetriNet,
   type PetriNet,
+  type RustPetriNet,
   type PetriNetOverlay,
 } from "./petri-net";
-import { colorForSeed, useViewerConfig, type ViewerProps } from "./viewer/viewer-config";
+import { colorForSeed, type FlowProps, useViewerConfig, type ViewerProps } from "./viewer/viewer-config";
+import type { ControlsProps } from "./viewer/loadable";
+import { useControls } from "./viewer/view-state";
 import { useRegisterExport, type VectorExportSource } from "./viewer/export";
 import { ActivitySequence } from "./shared/ActivitySequence";
 import { Badge, Button, ConfirmButton, IconButton } from "@r4pm/components/ui";
@@ -113,29 +116,56 @@ function finalReplay(net: PetriNet, m: Marking): { consumed: number; missing: nu
   return { consumed, missing, remaining };
 }
 
-/**
- * Readonly Petri net where clicking an enabled transition fires it: consume input
- * tokens, produce output tokens. Tokens are indistinguishable counts.
- */
-export interface PetriNetSimulatorProps extends ViewerProps<PetriNet> {
+/** The state of the token game. Both fields are transient: controllable, but never kept in the
+ *  view state. */
+export interface PetriNetSimulatorControls {
+  /** Tokens per place id; null for the net's initial marking. Default null. */
+  marking: Record<string, number> | null;
+  /** The recorded traces, the last one being built; null for one empty trace. Default null. */
+  traces: SimTrace[] | null;
+}
+
+export const DEFAULT_PETRI_NET_SIMULATOR_CONTROLS: PetriNetSimulatorControls = {
+  marking: null,
+  traces: null,
+};
+
+const SIM_TRANSIENT: readonly (keyof PetriNetSimulatorControls)[] = ["marking", "traces"];
+
+/** Props of {@link PetriNetSimulator}. A new `data` resets marking and traces. */
+export interface PetriNetSimulatorProps
+  extends ViewerProps<PetriNet | RustPetriNet>,
+    ControlsProps<PetriNetSimulatorControls> {
+  /** Called after each firing with the transition id and the marking it left. */
+  onFire?: (transitionId: string, marking: Record<string, number>) => void;
+  /** Settings of the React Flow canvas, merged over the simulator's own (`nodesDraggable: false`,
+   *  `zoomOnDoubleClick: false`; see {@link FlowProps}). */
+  flowProps?: FlowProps;
   /** When provided, a "Save as log" button appears; called with every recorded trace
    *  (the current one finalized) so a host can turn them into an event-log dataset with
    *  one case per trace. Kept out of the pure component. */
   onSaveAsLog?: (traces: SimTrace[]) => void;
   /** When true, clicking a not-enabled transition force-fires it (token-replay style): the
-   *  missing input tokens are counted into the trace and firing proceeds anyway. Default false. */
+   *  missing input tokens are counted into the trace and firing proceeds anyway. The current
+   *  value, read on every render (no toggle of its own). Default false. */
   allowForcedFiring?: boolean;
   /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */
   exportKey?: string;
 }
 
+/**
+ * Readonly Petri net where clicking an enabled transition fires it: consume input
+ * tokens, produce output tokens. Tokens are indistinguishable counts.
+ * Honors: colorOf, viz.
+ */
 export function PetriNetSimulator(props: PetriNetSimulatorProps) {
-  const { data, onSaveAsLog, allowForcedFiring, exportKey } = props;
+  const { data, onSaveAsLog, allowForcedFiring, exportKey, onFire, flowProps } = props;
   const cfg = useViewerConfig(props);
   // Accept the client record shape too (studio casts rather than converts).
   const net = useMemo(() => normalizePetriNet(data), [data]);
   const initial = useMemo<Marking>(() => ({ ...(net.initial_marking ?? {}) }), [net]);
-  const [marking, setMarking] = useState<Marking>(initial);
+  const [controls, set] = useControls(DEFAULT_PETRI_NET_SIMULATOR_CONTROLS, props, SIM_TRANSIENT);
+  const marking = controls.marking ?? initial;
   const freshTrace = useCallback(
     (): SimTrace => ({
       steps: [],
@@ -147,22 +177,24 @@ export function PetriNetSimulator(props: PetriNetSimulatorProps) {
     }),
     [initial],
   );
-  const [traces, setTraces] = useState<SimTrace[]>(() => [freshTrace()]);
+  const traces = controls.traces ?? [freshTrace()];
+  const reset = () => set({ marking: null, traces: null });
+  const setTraces = (next: (all: SimTrace[]) => SimTrace[]) =>
+    set((prev) => ({ traces: next(prev.traces ?? [freshTrace()]) }));
   const active = traces[traces.length - 1];
   // Already-closed traces, shown as read-only rows above the one being built.
   const committed = traces.slice(0, -1);
   const activityColor = (a: string) =>
-    a === SILENT ? "#9ca3af" : (cfg.colorOf?.("activity", a) ?? colorForSeed(a));
+    a === SILENT ? "#9ca3af" : (cfg.colorOf?.("activity", a) ?? colorForSeed(`activity:${a}`));
   const [base, setBase] = useState<PetriElements>({ nodes: [], edges: [] });
 
-  const reset = () => {
-    setMarking(initial);
-    setTraces([freshTrace()]);
-  };
+  // A new net starts over; the first one keeps a marking or traces the host passed.
+  const shownInitial = useRef(initial);
   useEffect(() => {
-    setMarking(initial);
-    setTraces([freshTrace()]);
-  }, [initial, freshTrace]);
+    if (shownInitial.current === initial) return;
+    shownInitial.current = initial;
+    set({ marking: null, traces: null });
+  }, [initial, set]);
 
   // Accepting = marking equals the final marking exactly (no extra tokens anywhere);
   // deadlock = no transition is enabled.
@@ -203,10 +235,11 @@ export function PetriNetSimulator(props: PetriNetSimulatorProps) {
   };
 
   // Finalize the current trace and start a fresh empty one from the initial marking.
-  const startNewTrace = () => {
-    setTraces((all) => [...finalizeActive(all), freshTrace()]);
-    setMarking(initial);
-  };
+  const startNewTrace = () =>
+    set((prev) => ({
+      traces: [...finalizeActive(prev.traces ?? [freshTrace()]), freshTrace()],
+      marking: null,
+    }));
 
   // Drop a saved (committed) trace; the active trace (last) is never removed here.
   const deleteTrace = (index: number) => {
@@ -217,10 +250,11 @@ export function PetriNetSimulator(props: PetriNetSimulatorProps) {
   };
 
   // Discard the in-progress trace only (keeps saved ones); resets the marking.
-  const discardCurrent = () => {
-    setTraces((all) => [...all.slice(0, -1), freshTrace()]);
-    setMarking(initial);
-  };
+  const discardCurrent = () =>
+    set((prev) => ({
+      traces: [...(prev.traces ?? [freshTrace()]).slice(0, -1), freshTrace()],
+      marking: null,
+    }));
 
   // All non-empty traces with the current one finalized; what "Save as log" exports.
   const exportTraces = () => finalizeActive(traces).filter((t) => t.steps.length > 0);
@@ -255,8 +289,8 @@ export function PetriNetSimulator(props: PetriNetSimulatorProps) {
           elementStyle: enabled ? undefined : { opacity: 0.6 },
           onClick: () => {
             const { next, produced, consumed, missing } = replayFire(net, marking, t.id);
-            setMarking(next);
-            setTraces((all) => {
+            set((prev) => {
+              const all = prev.traces ?? [freshTrace()];
               const i = all.length - 1;
               const cur = all[i];
               const updated: SimTrace = {
@@ -266,8 +300,9 @@ export function PetriNetSimulator(props: PetriNetSimulatorProps) {
                 consumed: cur.consumed + consumed,
                 missing: cur.missing + missing,
               };
-              return [...all.slice(0, i), updated];
+              return { marking: next, traces: [...all.slice(0, i), updated] };
             });
+            onFire?.(t.id, next);
           },
         };
       },
@@ -293,7 +328,7 @@ export function PetriNetSimulator(props: PetriNetSimulatorProps) {
         return { tokenMarks: marks };
       },
     }),
-    [net, marking, allowForcedFiring],
+    [net, marking, allowForcedFiring, set, freshTrace, onFire],
   );
 
   const display = useMemo(() => applyOverlay(base, net, overlay), [base, net, overlay]);
@@ -333,7 +368,7 @@ export function PetriNetSimulator(props: PetriNetSimulatorProps) {
           showExportControls={false}
           nodes={display.nodes}
           edges={display.edges}
-          flowProps={{ nodesDraggable: false, zoomOnDoubleClick: false }}
+          flowProps={{ nodesDraggable: false, zoomOnDoubleClick: false, ...flowProps }}
         />
       </div>
       <div

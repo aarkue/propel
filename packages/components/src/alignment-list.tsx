@@ -7,7 +7,13 @@ import { AlignmentStrip } from "./shared/AlignmentStrip";
 import { CoverageBar } from "./shared/CoverageBar";
 import { resolveMove, type ResolvedMove } from "./shared/TraceAlignmentStrip";
 import { useVirtualRows } from "./shared/useVirtualRows";
-import { useViewerConfig, type ViewerProps } from "./viewer/viewer-config";
+import { useElementMenu } from "./viewer/element-menu";
+import {
+  type AlignmentStyle,
+  useViewerConfig,
+  type ViewerProps,
+  type ViewerTarget,
+} from "./viewer/viewer-config";
 
 // Fixed virtualized row heights. The deviation strip is a two-lane + central-axis layout
 // (~92px), so it needs more room than the single-line trace strip.
@@ -34,8 +40,15 @@ const AlignmentRow = memo(function AlignmentRow({
   errText,
   moves,
   rowH,
+  style,
   colorOf,
+  idx,
+  onRowClick,
+  onRowMenu,
 }: {
+  idx: number;
+  onRowClick?: (idx: number) => void;
+  onRowMenu?: (idx: number, e: React.MouseEvent) => void;
   frequency: number;
   share: number;
   errored: boolean;
@@ -43,10 +56,15 @@ const AlignmentRow = memo(function AlignmentRow({
   errText: string | null;
   moves: ResolvedMove[];
   rowH: number;
+  style: AlignmentStyle;
   colorOf: (activity: string) => string;
 }) {
   return (
-    <Table.Row style={{ height: rowH }}>
+    <Table.Row
+      style={{ height: rowH, cursor: onRowClick ? "pointer" : undefined }}
+      onClick={onRowClick && (() => onRowClick(idx))}
+      onContextMenu={onRowMenu && ((e) => onRowMenu(idx, e))}
+    >
       <Table.Cell className="text-right font-mono whitespace-nowrap" style={{ width: "1%" }}>
         {frequency.toLocaleString("en")}
       </Table.Cell>
@@ -74,7 +92,7 @@ const AlignmentRow = memo(function AlignmentRow({
           </Text>
         ) : (
           <div style={{ height: rowH - 16, overflowX: "auto", overflowY: "hidden" }}>
-            <AlignmentStrip singleLine moves={moves} colorOf={colorOf} />
+            <AlignmentStrip singleLine moves={moves} colorOf={colorOf} variant={style} />
           </div>
         )}
       </Table.Cell>
@@ -82,12 +100,18 @@ const AlignmentRow = memo(function AlignmentRow({
   );
 });
 
+export type AlignmentListViewerProps = ViewerProps<LogAlignments>;
+
 /**
  * Variant-explorer-style list of per-variant alignments. Each row shows the
  * frequency / share, the alignment cost, and an alignment strip (trace or
  * deviation style, per `cfg.alignmentStyle`) with per-column move-type coloring.
+ * Clicking a row calls `onSelect` with scope `"variant"`, key the index into
+ * `variant_alignments` and data `{ activities, frequency }`; right-clicks open
+ * `actions` of that scope.
+ * Honors: colorOf, alignmentStyle, onSelect (variant), actions, onElementContextMenu.
  */
-export function AlignmentListViewer(props: ViewerProps<LogAlignments>) {
+export function AlignmentListViewer(props: AlignmentListViewerProps) {
   const { data } = props;
   const cfg = useViewerConfig(props);
   const rows = useMemo<VariantRow[]>(() => {
@@ -126,6 +150,28 @@ export function AlignmentListViewer(props: ViewerProps<LogAlignments>) {
   // same array reference and the memoized row can bail out of re-rendering.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Wanted side effect
   const movesCache = useMemo(() => new Map<number, ResolvedMove[]>(), [data]);
+
+  const { contextMenu, menu } = useElementMenu(cfg);
+  const targetOf = useCallback(
+    (idx: number): ViewerTarget => {
+      const v = data.variant_alignments[idx];
+      return {
+        scope: "variant",
+        key: String(idx),
+        data: { activities: v?.activities, frequency: v?.frequency },
+      };
+    },
+    [data.variant_alignments],
+  );
+  const { onSelect } = cfg;
+  const onRowClick = useMemo(
+    () => (onSelect ? (idx: number) => onSelect(targetOf(idx)) : undefined),
+    [onSelect, targetOf],
+  );
+  const onRowMenu = useMemo(() => {
+    const open = contextMenu("variant");
+    return open ? (idx: number, e: React.MouseEvent) => open(targetOf(idx), e) : undefined;
+  }, [contextMenu, targetOf]);
 
   const fitting = rows.filter((r) => r.cost === 0).length;
   const fittingCases = rows.filter((r) => r.cost === 0).reduce((s, r) => s + r.variant.frequency, 0);
@@ -213,7 +259,11 @@ export function AlignmentListViewer(props: ViewerProps<LogAlignments>) {
                       errText={errText}
                       moves={moves}
                       rowH={rowH}
+                      style={cfg.alignmentStyle ?? "trace"}
                       colorOf={colorOf}
+                      idx={row.idx}
+                      onRowClick={onRowClick}
+                      onRowMenu={onRowMenu}
                     />
                   );
                 })}
@@ -227,6 +277,7 @@ export function AlignmentListViewer(props: ViewerProps<LogAlignments>) {
           </div>
         </div>
       </div>
+      {menu}
     </div>
   );
 }

@@ -122,7 +122,7 @@ describe("arcs and the edge slider", () => {
         arcKey("order", "follows", "place order", "confirm order"),
       ].sort(),
     );
-    expect(coverage.edges).toMatchObject({ shown: 2, total: 7, sliderMax: 4 });
+    expect(coverage.edges).toMatchObject({ shown: 2, total: 7, steps: [0, 1, 2, 3, 4] });
     expect(coverage.activities).toMatchObject({ shown: 3, total: 4 });
 
     const shown = shownModel({ kind: "ocdfg", data: ocdfg, types }, kept);

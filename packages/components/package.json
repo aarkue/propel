@@ -1,6 +1,6 @@
 {
   "name": "@r4pm/components",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Reusable viewers (DFG, Petri net, dotted chart, OCEL, alignments) and inputs for process mining",
   "keywords": [
     "process-mining",

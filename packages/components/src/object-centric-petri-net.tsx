@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEdges, useNodes, useReactFlow, type Edge } from "@xyflow/react";
-import { type FlowProps, useViewerConfig, type ViewerProps } from "./viewer/viewer-config";
+import { useElementHandlers } from "./viewer/element-menu";
+import {
+  type FlowProps,
+  useViewerConfig,
+  type ViewerConfig,
+  type ViewerProps,
+  type ViewerTarget,
+} from "./viewer/viewer-config";
 import { useRegisterExport, type VectorExportSource } from "./viewer/export";
 import {
   Editor,
@@ -18,9 +25,11 @@ import { layoutOcpn, NEUTRAL, ocpnOverlays, useOtColor, type OtColor } from "./p
 import { Card, Combobox, Flex, Text, Tooltip } from "@r4pm/components/ui";
 import { BADGE_ROW_HEIGHT, BadgeRow, type TypeBadge } from "./shared/type-badges";
 import { TransitionLabel } from "./petri/editor/helpers/transition-label";
-import type { Ocpn, VizTransport } from "./viz";
+import type { Ocpn, OcpnInput, VizTransport } from "./viz";
+import { normalizeOcpn } from "./petri/ocpn-input";
 
-export type { Ocpn, OcpnArcRef, OcpnNodeRef } from "./viz";
+export type { Ocpn, OcpnArcRef, OcpnInput, OcpnNodeRef } from "./viz";
+export { normalizeOcpn } from "./petri/ocpn-input";
 
 const NO_ELEMENTS: PetriElements = { nodes: [], edges: [] };
 
@@ -132,6 +141,8 @@ function OcpnView({
   exportKey,
   badges,
   flowProps,
+  legend,
+  interactions,
 }: {
   data: Ocpn;
   viz?: VizTransport;
@@ -140,8 +151,22 @@ function OcpnView({
   exportKey?: string;
   badges?: Record<string, OcpnBadge[]>;
   flowProps?: FlowProps;
+  legend: boolean;
+  interactions: Pick<ViewerConfig, "onSelect" | "actions" | "onElementContextMenu">;
 }) {
   const [base, setBase] = useState<PetriElements>(NO_ELEMENTS);
+  const { handlers, menu } = useElementHandlers(interactions);
+  const shownNodes = useMemo(() => {
+    const typeOf = new Map(data.places.map((p) => [p.name, p.object_type]));
+    return base.nodes.map((n): PetriNetNode => {
+      const target: ViewerTarget =
+        n.type === "transition"
+          ? { scope: "transition", key: n.id, data: { label: n.data.label ?? null } }
+          : { scope: "place", key: n.id, data: { objectType: typeOf.get(n.id) } };
+      const h = handlers(target);
+      return h.onClick || h.onContextMenu ? ({ ...n, data: { ...n.data, ...h } } as PetriNetNode) : n;
+    });
+  }, [base.nodes, data, handlers]);
   const [seedKey, setSeedKey] = useState(0);
   const options = useMemo(() => (badges ? { badges } : undefined), [badges]);
 
@@ -236,14 +261,15 @@ function OcpnView({
           ocpn={data}
           onLayoutChange={keepLayout}
           showExportControls={false}
-          nodes={base.nodes}
+          nodes={shownNodes}
           edges={base.edges}
           placeOverlay={placeOverlay}
           arcOverlay={arcOverlay}
           flowProps={flowProps}
         />
       </div>
-      <LegendBox types={types} otColor={otColor} />
+      {legend && <LegendBox types={types} otColor={otColor} />}
+      {menu}
     </div>
   );
 }
@@ -456,6 +482,7 @@ function OcpnEditor({
   onChange,
   exportKey,
   flowProps,
+  legend,
 }: {
   data: Ocpn;
   viz?: VizTransport;
@@ -464,6 +491,7 @@ function OcpnEditor({
   onChange?: (ocpn: Ocpn) => void;
   exportKey?: string;
   flowProps?: FlowProps;
+  legend: boolean;
 }) {
   const [seed, setSeed] = useState<PetriElements | null>(null);
   const [objectTypes, setObjectTypes] = useState<string[]>(() =>
@@ -582,19 +610,17 @@ function OcpnEditor({
           <OcpnAutoInfer />
         </Editor>
       )}
-      <LegendBox types={objectTypes} otColor={otColor} />
+      {legend && <LegendBox types={objectTypes} otColor={otColor} />}
     </div>
   );
 }
 
-/**
- * Object-centric Petri net viewer, drawn like rust4pm's `ocpn` export: places and arcs in their object
- * type's color (`ViewerConfig.colorOf`), variable arcs bold and dashed. Laid out and exported with
- * rust4pm's visualization (`ViewerConfig.viz`). The editable viewer is uncontrolled: it lays out
- * `data` on mount and reports edits via `onChange`.
- */
-export interface ObjectCentricPetriNetViewerProps extends ViewerProps<Ocpn> {
+/** Props of {@link ObjectCentricPetriNetViewer}. `data` may omit the markings ({@link OcpnInput}). */
+export interface ObjectCentricPetriNetViewerProps extends ViewerProps<Ocpn | OcpnInput> {
+  /** Allow editing. The editable viewer is uncontrolled: it lays out `data` on mount and reports
+   *  edits via `onChange`. */
   editable?: boolean;
+  /** Called with the serialized net after each edit. */
   onChange?: (ocpn: Ocpn) => void;
   /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */
   exportKey?: string;
@@ -603,11 +629,25 @@ export interface ObjectCentricPetriNetViewerProps extends ViewerProps<Ocpn> {
   badges?: Record<string, OcpnBadge[]>;
   /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */
   flowProps?: FlowProps;
+  /** Show the object-type legend card. Default true. */
+  legend?: boolean;
 }
 
+/**
+ * Object-centric Petri net viewer, drawn like rust4pm's `ocpn` export: places and arcs in their object
+ * type's color (`ViewerConfig.colorOf`), variable arcs bold and dashed. Laid out and exported with
+ * rust4pm's visualization (`ViewerConfig.viz`). The editable viewer is uncontrolled: it lays out
+ * `data` on mount and reports edits via `onChange`. In the read-only viewer a click on a transition
+ * calls `onSelect` with scope `"transition"` (key the transition id, data `{ label }`), one on a
+ * place with scope `"place"` (key the place id, data `{ objectType }`); right-clicks open `actions`
+ * of those scopes. The editable viewer emits neither.
+ * Honors: colorOf, onSelect (transition, place), actions, onElementContextMenu, viz.
+ */
 export function ObjectCentricPetriNetViewer(props: ObjectCentricPetriNetViewerProps) {
-  const { data, editable, onChange, exportKey, badges, flowProps } = props;
-  const { colorOf, viz } = useViewerConfig(props);
+  const { data: input, editable, onChange, exportKey, badges, flowProps, legend = true } = props;
+  const data = useMemo(() => normalizeOcpn(input), [input]);
+  const cfg = useViewerConfig(props);
+  const { colorOf, viz } = cfg;
   const otColor = useOtColor(colorOf);
   const typeColor = useCallback((objectType: string) => colorOf?.("objectType", objectType), [colorOf]);
 
@@ -621,6 +661,7 @@ export function ObjectCentricPetriNetViewer(props: ObjectCentricPetriNetViewerPr
         onChange={onChange}
         exportKey={exportKey}
         flowProps={flowProps}
+        legend={legend}
       />
     );
   return (
@@ -632,6 +673,8 @@ export function ObjectCentricPetriNetViewer(props: ObjectCentricPetriNetViewerPr
       exportKey={exportKey}
       badges={badges}
       flowProps={flowProps}
+      legend={legend}
+      interactions={cfg}
     />
   );
 }

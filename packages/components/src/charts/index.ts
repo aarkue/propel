@@ -40,14 +40,17 @@ export {
   DEFAULT_PREFIX_TREE_CONTROLS,
   type PrefixNode,
   type PrefixTree,
+  type PrefixTreeColorBy,
   type PrefixTreeControls,
   PrefixTreeView,
   type PrefixTreeViewProps,
 } from "./prefix-tree";
 export {
+  DEFAULT_PERFORMANCE_SPECTRUM_CONTROLS,
   type PerformanceSpectrum,
   type PerformanceSpectrumControls,
   PerformanceSpectrumView,
   type PerformanceSpectrumViewProps,
   type SpectrumSegment,
 } from "./performance-spectrum";
+export { caseDurationsFrom } from "./case-durations-from";

@@ -93,6 +93,20 @@ export function nodeAtPath(tree: EditableTree, path: readonly number[]): Editabl
   return node;
 }
 
+/** Each node's path: child indices from the root ([] for the root), as in `ProcessTreeNodeRef`. */
+export function nodePaths(tree: EditableTree): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  const walk = (n: EditableNode, path: number[]) => {
+    out.set(n.id, path);
+    if (n.type === "Operator")
+      n.children.forEach((c, i) => {
+        walk(c, [...path, i]);
+      });
+  };
+  walk(tree.root, []);
+  return out;
+}
+
 export function findNode(tree: EditableTree, id: string): EditableNode | undefined {
   const walk = (n: EditableNode): EditableNode | undefined => {
     if (n.id === id) return n;

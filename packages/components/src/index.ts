@@ -5,6 +5,8 @@ export { Theme } from "@r4pm/components/ui";
 export * from "./viewer/viewer-config";
 // Persisted viewer display settings: `useViewSetting` (drop-in for useState) + host `ViewStateProvider`.
 export * from "./viewer/view-state";
+// `data` or `load` for views whose controls are engine parameters.
+export type { ControlsProps, DataOrLoad, EngineViewProps, JoinControls, ViewLoader } from "./viewer/loadable";
 export { shadeHex, softBadgeStyle, colorToHex, type ThemeColor } from "./dfg/util/colors";
 // Plotly-backed viewers (DottedChart, CaseDuration, EventsPerTime, ObjectAttributeChanges,
 // ActivityChart, ThemedPlot) live behind the `@r4pm/components/charts` subpath to keep
@@ -31,6 +33,7 @@ export {
   type OcelTypeGraphNode,
   type OcelTypeGraphProps,
 } from "./ocel-type-graph/OcelTypeGraph";
+export { fromOcTypeGraph, typeGraphEdgeId } from "./ocel-type-graph/type-graph";
 export * from "./ocel-type-graph/TypeScopeSelector";
 export * from "./ocel-type-graph/OcelTypeGraphViewer";
 export * from "./ocel-schema-path/OcelSchemaPath";
@@ -44,6 +47,7 @@ export * from "./oc-declare/index";
 export * from "./json-viewer";
 export * from "./inputs/SelectionActions";
 export * from "./inputs/FrequencyPicker";
+export type { FreqItem, FreqItems } from "./inputs/selection";
 export * from "./inputs/choosers";
 export { type KindColor, kindColor, kindLabel } from "./shared/kinds";
 export {
@@ -78,7 +82,7 @@ export {
   type ResolvedMove,
 } from "./shared/TraceAlignmentStrip";
 export { DeviationAlignmentStrip, buildDeviationAlignmentSvg } from "./shared/DeviationAlignmentStrip";
-export { AlignmentStrip } from "./shared/AlignmentStrip";
+export { AlignmentStrip, type AlignmentStripProps } from "./shared/AlignmentStrip";
 export * from "./shared/CoverageBar";
 export * from "./shared/LogMetadataCard";
 export {
@@ -91,6 +95,7 @@ export {
   type VizModels,
   type ModelLayout,
   type ModelLayoutRequest,
+  type OcTypeGraph,
 } from "./viz";
 // Generic graphlay layout of caller-built graphs, for graphs no rust4pm model covers.
 export {
@@ -120,6 +125,7 @@ export {
   type ExecutionEvent,
   type ExecutionGraph,
   type ExecutionGraphControls,
+  executionGraphRequest,
   ExecutionGraphView,
   type ExecutionGraphViewProps,
   type ExecutionObject,
@@ -161,6 +167,7 @@ export {
   type PathSchemaControls,
   type PathSchemaResult,
   PathSchemaSelectors,
+  type PathSchemaSelectorsProps,
   PathSchemasView,
   type PathSchemasViewProps,
   type PathSchemaType,
@@ -171,6 +178,7 @@ export {
   type WorkloadCalendarProps,
   type WorkloadControls,
   type WorkloadGroup,
+  DEFAULT_WORKLOAD_CONTROLS,
 } from "./overview";
 export {
   DEFAULT_REFLOW_CONTROLS,
@@ -186,17 +194,26 @@ export {
   type ReflowViewProps,
 } from "./reflow";
 export {
+  DEFAULT_PLAYBACK_CONTROLS,
+  type PlaybackControls,
   type Journey,
   type Journeys,
   ProcessMapAnimation,
+  DEFAULT_PROCESS_MAP_ANIMATION_CONTROLS,
+  type ProcessMapAnimationControls,
   type ProcessMapAnimationData,
   type ProcessMapAnimationProps,
   type NetFiring,
   type NetReplay,
   PetriNetAnimation,
+  DEFAULT_PETRI_NET_ANIMATION_CONTROLS,
+  type PetriNetAnimationControls,
   type PetriNetAnimationData,
   type PetriNetAnimationProps,
   OcpnAnimation,
+  DEFAULT_OCPN_ANIMATION_CONTROLS,
+  type OcpnAnimationControls,
+  type OcpnAnimationTab,
   type OcpnAnimationData,
   type OcpnAnimationProps,
   type OcpnReplayFiring,
@@ -220,6 +237,7 @@ export {
   OptionMenu,
   type OptionMenuProps,
   type OffsetChange,
+  ReadOnlyValue,
   RampLegend,
   type RampLegendProps,
   RECORDED_TIME,
@@ -257,7 +275,11 @@ export {
   type ArcViolations,
   type EdgeDurations,
   type ObjectLane,
+  DEFAULT_VIOLATION_EXPLORER_CONTROLS,
+  type LaneWindow,
   ViolationExplorer,
+  type ViolationExplorerControls,
   type ViolationExplorerProps,
+  type ViolationExplorerShow,
   type ViolationKind,
 } from "./oc-declare-explorer";

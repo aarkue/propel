@@ -4,33 +4,68 @@ import { LoadingState } from "../feedback/LoadingState";
 import { LegendItem } from "../kit";
 import { useAsyncResult } from "../kit/hooks";
 import { MOVE_TERMS, moveColor, moveLabel } from "../shared/move-terms";
-import type { RustPetriNet } from "../petri/net-json";
+import type { PetriNet } from "../petri-net";
+import { type RustPetriNet, toRustPetriNet } from "../petri/net-json";
 import { useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
 import { layoutModel, type ModelLayout, type Point } from "../viz";
+import type { ControlsProps } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import {
+  DEFAULT_PLAYBACK_CONTROLS,
+  PLAYBACK_TRANSIENT,
+  type PlaybackControls,
+  playbackProps,
+} from "./playback";
 import { type AnimatedNode, TokenAnimator, type Trip } from "./TokenAnimator";
 import { FitLabel } from "../kit/fit-label";
 import { type FlowFiring, type FlowGeometry, spreadSpot, tokenFlow } from "./token-flow";
 
+/** One transition firing of a replayed case. */
 export interface NetFiring {
+  /** Index into `net.transitions`. */
   transition: number;
+  /** When it fired, in ms. */
   time: number;
+  /** Matches an event of the case (synchronous move); false for a model-only move. Silent
+   *  transitions draw as fitting either way. */
   sync: boolean;
 }
 
+/** The cases of a log replayed on a Petri net through their alignments. */
 export interface NetReplay {
+  /** One entry per replayed case: its firings in time order, and its log moves (events the net
+   *  could not follow) as `[activity, time in ms]`. */
   journeys: { firings: NetFiring[]; log_moves: [string, number][] }[];
+  /** Cases of the log, including the `unaligned` ones. Not shown by the view. */
   total: number;
+  /** Cases without an alignment, which are not replayed. */
   unaligned: number;
+  /** Start of the animated time range, in ms. */
   min_ms: number;
+  /** End of the animated time range, in ms. */
   max_ms: number;
 }
 
 export interface PetriNetAnimationData {
-  net: RustPetriNet;
+  /** The net the replay ran on, in either shape. `NetFiring.transition` indexes its transitions. */
+  net: PetriNet | RustPetriNet;
   replay: NetReplay;
 }
 
-export type PetriNetAnimationProps = ViewerProps<PetriNetAnimationData>;
+/** Playback of the Petri net animation. Also its view-state keys (but `time`, see
+ *  {@link PlaybackControls}). */
+export type PetriNetAnimationControls = PlaybackControls;
+
+export const DEFAULT_PETRI_NET_ANIMATION_CONTROLS: PetriNetAnimationControls = DEFAULT_PLAYBACK_CONTROLS;
+
+/** Props of {@link PetriNetAnimation}. View-state key: `speed` (`time` is transient). One
+ *  `ViewStateProvider` serves one view. */
+export interface PetriNetAnimationProps
+  extends ViewerProps<PetriNetAnimationData>,
+    ControlsProps<PetriNetAnimationControls> {
+  /** Start playing when shown. Default false. */
+  autoPlay?: boolean;
+}
 
 const FITTING = moveColor("sync");
 const DEVIATING = moveColor("model");
@@ -182,9 +217,23 @@ function NetScene({ net, laid }: { net: RustPetriNet; laid: Laid }) {
   );
 }
 
-/** Cases replayed on a Petri net through their alignments, as tokens over time. */
-export function PetriNetAnimation({ data, ...config }: PetriNetAnimationProps) {
-  const { net, replay } = data;
+/** Cases replayed on a Petri net through their alignments, as tokens over time.
+ *  Honors: format.date, viz. */
+export function PetriNetAnimation({
+  data,
+  controls: controlled,
+  onControlsChange,
+  defaultControls,
+  autoPlay,
+  ...config
+}: PetriNetAnimationProps) {
+  const { net: input, replay } = data;
+  const [controls, set] = useControls(
+    DEFAULT_PETRI_NET_ANIMATION_CONTROLS,
+    { controls: controlled, onControlsChange, defaultControls },
+    PLAYBACK_TRANSIENT,
+  );
+  const net = useMemo(() => toRustPetriNet(input), [input]);
   const cfg = useViewerConfig(config);
   const viz = cfg.viz;
   const run = useMemo(() => (viz ? () => layoutModel(viz, "petri_net", net) : null), [viz, net]);
@@ -219,6 +268,8 @@ export function PetriNetAnimation({ data, ...config }: PetriNetAnimationProps) {
       formatDate={cfg.format?.date}
       nodes={nodes}
       unit="tokens"
+      {...playbackProps(controls, set, isFixedControl(controlled, onControlsChange, "speed"))}
+      autoPlay={autoPlay}
       legend={
         <span style={{ display: "inline-flex", gap: 14, alignItems: "center" }}>
           <LegendItem

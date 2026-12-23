@@ -136,6 +136,12 @@ out.push(
     "descriptions are the original Rust doc comments. Type names in a field's type cross-reference " +
     "other entries on this page.",
   "",
+  "The viewers take these values as the engine returns them, and many also take less. For example, " +
+    "`DFGViewer` takes activity names without counts (`DfgInput`, see `normalizeDfg`), `LogVariants` " +
+    "does not need `act_to_index`, `LogAlignments.aggregated` and the statistics of `DfArcDuration` " +
+    "are optional, and `AttributeValueStats` works without the histogram fields. The props table of " +
+    "each viewer shows the type it takes.",
+  "",
   "See also [Introduction](?path=/docs/getting-started-introduction--docs) and " +
     "[Viewer Configuration](?path=/docs/getting-started-viewer-configuration--docs).",
   "",

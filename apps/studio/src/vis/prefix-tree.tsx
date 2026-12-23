@@ -1,13 +1,33 @@
 import { lazy } from "react";
 import type { EventLogHandle } from "@r4pm/client";
+import type { ViewerProps } from "@r4pm/components";
+import type { PrefixTree, PrefixTreeControls } from "@r4pm/components/charts";
 import { PiTreeView } from "react-icons/pi";
-import { defineVis } from "./define-vis";
+import { defineVis, forwardEngineControls } from "./define-vis";
 
 // Mirror of `DEFAULT_PREFIX_TREE_CONTROLS`, to keep the charts bundle out of the initial load.
 const DEFAULTS = { minShare: 0.005 };
 
+type Controls = typeof DEFAULTS;
+
 const PrefixTreeView = lazy(() =>
-  import("@r4pm/components/charts").then((m) => ({ default: m.PrefixTreeView })),
+  import("@r4pm/components/charts").then((m) => ({
+    default: ({
+      controls,
+      onControlsChange,
+      ...props
+    }: ViewerProps<PrefixTree> & { controls: Controls; onControlsChange?: (next: Controls) => void }) => (
+      <m.PrefixTreeView
+        {...props}
+        controls={{ minShare: controls.minShare }}
+        onControlsChange={forwardEngineControls<PrefixTreeControls, "minShare">(
+          controls,
+          ["minShare"],
+          onControlsChange,
+        )}
+      />
+    ),
+  })),
 );
 
 export const vis = defineVis({

@@ -23,6 +23,7 @@ export interface LogThroughput {
   median_duration_ms: (number | null)[];
 }
 
+/** The engine's `get_log_health` result: the checks and the size they count against. */
 export interface LogHealth {
   num_cases: number;
   num_events: number;
@@ -40,8 +41,11 @@ export interface LogOverview {
   p90_case_duration_ms?: number | null;
   top_variants: { activities: string[]; cases: number }[];
   activities: [string, number][];
-  throughput: LogThroughput;
-  health: LogHealth;
+  /** Cases started and finished per period. Without it, the throughput section is left out. */
+  throughput?: LogThroughput | null;
+  /** The health check; only its findings are read (the size is this overview's). Without it, the
+   *  data quality metric is left out. A {@link LogHealth} can be passed as is. */
+  health?: Pick<LogHealth, "findings"> | null;
 }
 
 /** Detail views the board links to, by the host's view id. */
@@ -182,15 +186,17 @@ export interface LogOverviewBoardProps extends ViewerProps<LogOverview> {
  * The first look at an event log: its size and time span, how cases arrive and finish over time,
  * and the most common variants and activities.
  * Each section links to its detail view.
+ * Honors: colorOf, format.date, format.duration.
  */
 export function LogOverviewBoard({ data, onOpen, ...config }: LogOverviewBoardProps) {
   const cfg = useViewerConfig(config);
   const duration = cfg.format?.duration ?? formatDuration;
   const date = cfg.format?.date ?? ((ms: number) => new Date(ms).toLocaleDateString());
-  const failed = data.health.findings.filter((f) => f.count > 0);
+  const health = data.health;
+  const failed = health?.findings.filter((f) => f.count > 0) ?? [];
   const actColor = (a: string) => cfg.colorOf?.("activity", a) ?? "var(--accent-9)";
   const maxAct = data.activities.reduce((m, a) => Math.max(m, a[1]), 1);
-  const quality = findingsMetric(data.health.findings);
+  const quality = health ? findingsMetric(health.findings) : null;
 
   return (
     <div style={{ height: "100%", overflow: "auto", padding: 20 }}>
@@ -215,37 +221,41 @@ export function LogOverviewBoard({ data, onOpen, ...config }: LogOverviewBoardPr
               }
             />
           )}
-          <Metric
-            label="Data quality"
-            value={quality.value}
-            tone={quality.tone}
-            hint={
-              onOpen ? (
-                <OpenLink onOpen={onOpen} target="logHealth">
-                  {failed.length ? failed[0].title : `${data.health.findings.length} checks`}
-                </OpenLink>
-              ) : undefined
-            }
-          />
+          {health && quality && (
+            <Metric
+              label="Data quality"
+              value={quality.value}
+              tone={quality.tone}
+              hint={
+                onOpen ? (
+                  <OpenLink onOpen={onOpen} target="logHealth">
+                    {failed.length ? failed[0].title : `${health.findings.length} checks`}
+                  </OpenLink>
+                ) : undefined
+              }
+            />
+          )}
         </MetricRow>
 
-        <Section
-          title="Throughput"
-          subtitle="Cases started and finished per period, by their first and last event. Cases that started shortly before the end of the log are cut off, so the median duration of the last periods is too low."
-          actions={
-            <Flex gap="3" align="center">
-              <LegendItem shape="square" color="var(--accent-9)" label="started" />
-              <LegendItem shape="square" color="var(--gray-8)" label="finished" />
-              <OpenLink onOpen={onOpen} target="caseDuration">
-                Case durations
-              </OpenLink>
-            </Flex>
-          }
-        >
-          <div style={card}>
-            <ThroughputChart t={data.throughput} duration={duration} date={date} />
-          </div>
-        </Section>
+        {data.throughput && (
+          <Section
+            title="Throughput"
+            subtitle="Cases started and finished per period, by their first and last event. Cases that started shortly before the end of the log are cut off, so the median duration of the last periods is too low."
+            actions={
+              <Flex gap="3" align="center">
+                <LegendItem shape="square" color="var(--accent-9)" label="started" />
+                <LegendItem shape="square" color="var(--gray-8)" label="finished" />
+                <OpenLink onOpen={onOpen} target="caseDuration">
+                  Case durations
+                </OpenLink>
+              </Flex>
+            }
+          >
+            <div style={card}>
+              <ThroughputChart t={data.throughput} duration={duration} date={date} />
+            </div>
+          </Section>
+        )}
 
         <Section
           title="Top variants"

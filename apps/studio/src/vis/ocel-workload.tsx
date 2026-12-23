@@ -7,7 +7,9 @@ import {
   type WorkloadControls,
 } from "@r4pm/components";
 import { PiCalendarDots } from "react-icons/pi";
-import { defineVis } from "./define-vis";
+import { defineVis, forwardEngineControls } from "./define-vis";
+
+type Controls = Pick<WorkloadControls, "timeZone">;
 
 export const vis = defineVis({
   type: "ocelWorkload",
@@ -19,7 +21,7 @@ export const vis = defineVis({
   supports: ["SlimLinkedOCEL"],
   keywords: ["heatmap", "weekday", "hour", "working hours", "calendar"],
   order: 11,
-  controls: { initial: { timeZone: RECORDED_TIME } as WorkloadControls },
+  controls: { initial: { timeZone: RECORDED_TIME } as Controls },
   source: {
     binding: "app_bindings::get_ocel_workload",
     needs: "SlimLinkedOCEL",
@@ -34,14 +36,18 @@ export const vis = defineVis({
     onControlsChange,
   }: {
     data: Workload;
-    controls: WorkloadControls;
-    onControlsChange?: (c: WorkloadControls) => void;
+    controls: Controls;
+    onControlsChange?: (c: Controls) => void;
   }) => (
     <WorkloadCalendar
       data={data}
       groupLabel="Event type"
       controls={controls}
-      onControlsChange={onControlsChange}
+      onControlsChange={forwardEngineControls<WorkloadControls, "timeZone">(
+        controls,
+        ["timeZone"],
+        onControlsChange,
+      )}
     />
   ),
 });

@@ -21,7 +21,7 @@ import { ConstraintEdge } from "./ConstraintEdge";
 import { latestOnly, noopDeclareLayout, roundedPointsToSvgPath } from "./layout-util";
 import type { ActivityNodeData, ConstraintEdgeData } from "./types";
 import { collapseFlowEdges } from "./collapse";
-import { type ColorResolver, VizProvider } from "./VizContext";
+import { type ColorResolver, type ShadedColorResolver, VizProvider } from "./VizContext";
 import { defaultConnectLabel, defaultTemplate } from "./auto-label";
 import {
   type DeclareEdge,
@@ -68,23 +68,29 @@ import type { ObjectTypeAssociation, OCDeclareArc } from "./index";
 import { EditToolbar } from "./edit/EditToolbar";
 import { StatsSheet } from "./edit/StatsSheet";
 import { uid } from "../shared/id";
-import { ControlsCard } from "./ControlsCard";
+import { SettingsCard } from "./SettingsCard";
+import {
+  DEFAULT_OC_DECLARE_CONTROLS,
+  fixedOcDeclareControls,
+  type OcDeclareControls,
+  type OcDeclareFixedControls,
+} from "./controls";
+import { useControls } from "../viewer/view-state";
 import { visibleArcCount } from "./projection";
 import { editingContent, relayoutKey } from "./edit/edit-mode";
-import { colorForKey } from "../viewer/viewer-config";
+import { colorForKey, type ColorResolver as ScopedColorResolver } from "../viewer/viewer-config";
 import { shadeHex } from "../dfg/util/colors";
 
-// Same OKLCH mapping the ViewerConfig contract uses.
-const defaultColor =
-  (scope: string): ColorResolver =>
+const shadedColor =
+  (colorOf: ScopedColorResolver, scope: string): ColorResolver =>
   (name, mode = "normal") =>
-    shadeHex(colorForKey(scope, name) ?? "#888888", mode);
-const defaultActivityColor = defaultColor("activity");
-const defaultObjectTypeColor = defaultColor("objectType");
+    shadeHex(colorOf(scope, name) ?? colorForKey(scope, name) ?? "#888888", mode);
 import { useRegisterExport, type VectorExportSource } from "../viewer/export";
 import { useIsDarkMode } from "../viewer/dark-mode";
-import { asFlowProps, type FlowProps, useViewerConfig } from "../viewer/viewer-config";
+import { asFlowProps, type FlowProps, type LayoutDirection, useViewerConfig } from "../viewer/viewer-config";
 
+/** View-state keys ({@link OcDeclareControls}): `direction`, `textLabels`, `hiddenArcTypes`,
+ *  `hiddenObjectTypes`, `hiddenActivities`. One `ViewStateProvider` serves one view. */
 export interface OCDeclareVizProps {
   /** Constraint model to render; read-only hosts build it via `arcsToModel`, edit mode passes the controlled model. */
   value?: DeclareFlowModel;
@@ -112,17 +118,15 @@ export interface OCDeclareVizProps {
    * @default true
    */
   relayoutOnChange?: boolean;
-  /** Render object involvement as text notation instead of dots; controlled when `onShowTextLabelsChange` is given. */
-  showTextLabels?: boolean;
-  onShowTextLabelsChange?: (value: boolean) => void;
   /** Restore a saved pan/zoom on mount (else the view fits the graph). */
   defaultViewport?: { x: number; y: number; zoom: number };
   /** Fires on ReactFlow move-end with the current pan/zoom, for host persistence. */
   onViewportChange?: (viewport: { x: number; y: number; zoom: number }) => void;
-  /** Override the activity color resolver (defaults to the canonical `colorForKey` mapping). */
-  activityColor?: ColorResolver;
-  /** Override the object-type color resolver (same default mapping). */
-  objectTypeColor?: ColorResolver;
+  /** Override the activity color resolver. Defaults to the `colorOf` of the `ViewerConfigProvider`
+   *  (scope `"activity"`), else the canonical `colorForKey` mapping. */
+  activityColor?: ShadedColorResolver;
+  /** Override the object-type color resolver (scope `"objectType"`, same defaults). */
+  objectTypeColor?: ShadedColorResolver;
   /** Per-activity object-type involvement counts from the OCEL; shape matches `get_ocel_activity_object_involvements`. */
   activityInvolvements?: {
     [activity: string]: { [objectType: string]: { min: number; max: number } | undefined } | undefined;
@@ -131,7 +135,20 @@ export interface OCDeclareVizProps {
   eventTypeCounts?: Record<string, number>;
   /** Objects per object type from the OCEL, to sort the object-type picker by frequency. */
   objectTypeCounts?: Record<string, number>;
-  /** Default true. False leaves the activity picker out of the controls card (the host offers one). */
+  /** Controlled fields of the view's state; every field left out is kept by the view (in the view
+   *  state if a `ViewStateProvider` is present). */
+  controls?: Partial<OcDeclareControls>;
+  /** Start values of the fields that are not controlled, like `defaultValue` on an input. A value
+   *  in the view state takes precedence. Read on the first render only. */
+  defaultControls?: Partial<OcDeclareControls>;
+  /** Called with the full state on every change, controlled fields included. */
+  onControlsChange?: (next: OcDeclareControls) => void;
+  /** Settings shown disabled with their value. Default: the fields in `controls` when
+   *  `onControlsChange` is absent. For a wrapping view that passes its full state as `controls`. */
+  fixedControls?: OcDeclareFixedControls;
+  /** Show the settings card (direction, notation, filters, legend). Default true. */
+  settings?: boolean;
+  /** Default true. False leaves the activity picker out of the settings card (the host offers one). */
   activityPicker?: boolean;
   /** Default true. With `editable`, false keeps the layout in the model (positions, routing, saved
    *  drags) but offers no content editing: no toolbar, connecting, rename or delete. */
@@ -140,33 +157,24 @@ export interface OCDeclareVizProps {
    *  (project it away) and Focus (keep it and its neighbors). Absent: no hover actions. */
   onHideActivity?: (activity: string) => void;
   onFocusActivity?: (activity: string) => void;
-  /** Filters are controlled when the matching `on...Change` is given; otherwise seed the built-in filter. */
-  hiddenArcTypes?: Set<string>;
-  onHiddenArcTypesChange?: (next: Set<string>) => void;
-  hiddenObjectTypes?: Set<string>;
-  onHiddenObjectTypesChange?: (next: Set<string>) => void;
-  /** Activity chips for the controls card; a host that filters the model itself must pass the FULL list so hidden chips stay toggleable. */
+  /** Activity chips for the settings card; a host that filters the model itself must pass the FULL list so hidden chips stay toggleable. */
   activities?: string[];
-  /** Hidden activities; when uncontrolled this is a visibility hide that never mutates the model. */
-  hiddenActivities?: Set<string>;
-  onHiddenActivitiesChange?: (next: Set<string>) => void;
   /** Lossless projection onto kept activities; when given and some are hidden, shows a display-only
    *  overlay (removed activities' constraints folded into survivors) and pauses editing until cleared. */
   onProjectActivities?: (arcs: OCDeclareArc[], activities: string[]) => Promise<OCDeclareArc[]>;
-  /** Count shown in the controls card footer; defaults to the model's edge count. */
+  /** Count shown in the settings card footer; defaults to the model's edge count. */
   arcsCount?: number;
   className?: string;
   /** Optional callback when the focused node changes. */
   onFocusChange?: (id: string | null) => void;
-  /** Layout direction; "DOWN" fits narrow, page-shaped surfaces. Controlled when `onDirectionChange` is given. */
-  direction?: "RIGHT" | "DOWN";
-  onDirectionChange?: (d: "RIGHT" | "DOWN") => void;
   /** rust4pm's visualization, which lays the constraints out and draws the SVG export. Defaults to
    *  the ambient `ViewerConfig.viz`. Without one, the activities stack in a column and only the
    *  snapshot export is offered. */
   viz?: VizTransport;
   /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */
   flowProps?: FlowProps;
+  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */
+  exportKey?: string;
 }
 
 /** Imperative handle for the viz: exposes current laid-out nodes/edges for export. */
@@ -274,28 +282,26 @@ function keptRoute(live: FlowEdge | undefined, saved: DeclareEdge | undefined): 
 const OCDeclareVizInner = forwardRef<OCDeclareVizHandle, OCDeclareVizProps>(function OCDeclareVizInner(
   {
     flowProps,
+    exportKey,
     combineEfEp = true,
-    activityColor = defaultActivityColor,
-    objectTypeColor = defaultObjectTypeColor,
+    activityColor: activityColorProp,
+    objectTypeColor: objectTypeColorProp,
     activityInvolvements,
     eventTypeCounts = {},
     objectTypeCounts,
+    controls: controlsProp,
+    onControlsChange,
+    defaultControls,
+    fixedControls,
+    settings = true,
     activityPicker = true,
     editTools = true,
     onHideActivity,
     onFocusActivity,
-    hiddenArcTypes: hiddenArcTypesProp,
-    onHiddenArcTypesChange,
-    hiddenObjectTypes: hiddenObjectTypesProp,
-    onHiddenObjectTypesChange,
     activities: activitiesProp,
-    hiddenActivities: hiddenActivitiesProp,
-    onHiddenActivitiesChange,
     onProjectActivities,
     arcsCount,
     onFocusChange,
-    direction = "RIGHT",
-    onDirectionChange,
     viz: vizProp,
     editable = false,
     value,
@@ -311,8 +317,6 @@ const OCDeclareVizInner = forwardRef<OCDeclareVizHandle, OCDeclareVizProps>(func
     onTemplateString,
     onExploreViolations,
     relayoutOnChange = true,
-    showTextLabels,
-    onShowTextLabelsChange,
     defaultViewport,
     onViewportChange,
   },
@@ -324,7 +328,17 @@ const OCDeclareVizInner = forwardRef<OCDeclareVizHandle, OCDeclareVizProps>(func
   const isEdit = editable && !!value && projectedModel === null;
   // Edit mode without the tools keeps the layout in the model but offers no content editing.
   const canEdit = editingContent(editable && !!value, editTools, projectedModel !== null);
-  const viz = useViewerConfig({ viz: vizProp }).viz;
+  const cfg = useViewerConfig({ viz: vizProp });
+  const viz = cfg.viz;
+  const cfgColorOf = cfg.colorOf ?? colorForKey;
+  const activityColor = useMemo(
+    () => activityColorProp ?? shadedColor(cfgColorOf, "activity"),
+    [activityColorProp, cfgColorOf],
+  );
+  const objectTypeColor = useMemo(
+    () => objectTypeColorProp ?? shadedColor(cfgColorOf, "objectType"),
+    [objectTypeColorProp, cfgColorOf],
+  );
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<ActivityNodeData, "activity">>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<ConstraintEdgeData, "constraint">>([]);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
@@ -336,61 +350,28 @@ const OCDeclareVizInner = forwardRef<OCDeclareVizHandle, OCDeclareVizProps>(func
   }, [effectiveValue, isEdit]);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [statsRequest, setStatsRequest] = useState<StatsRequest | null>(null);
-  const textLabelsControlled = onShowTextLabelsChange !== undefined;
-  const [textLabelsInternal, setTextLabelsInternal] = useState(showTextLabels ?? false);
-  useEffect(() => {
-    if (!textLabelsControlled) setTextLabelsInternal(showTextLabels ?? false);
-  }, [showTextLabels, textLabelsControlled]);
-  const textLabels = textLabelsControlled ? (showTextLabels ?? false) : textLabelsInternal;
-  const setTextLabels = useCallback(
-    (v: boolean) => {
-      onShowTextLabelsChange?.(v);
-      if (!textLabelsControlled) setTextLabelsInternal(v);
-    },
-    [onShowTextLabelsChange, textLabelsControlled],
-  );
-  const dirControlled = onDirectionChange !== undefined;
-  const [dirInternal, setDirInternal] = useState(direction);
-  useEffect(() => {
-    if (!dirControlled) setDirInternal(direction);
-  }, [direction, dirControlled]);
-  const dir = dirControlled ? direction : dirInternal;
-  const setDir = useCallback(
-    (d: "RIGHT" | "DOWN") => {
-      onDirectionChange?.(d);
-      if (!dirControlled) setDirInternal(d);
-    },
-    [onDirectionChange, dirControlled],
-  );
-
-  const arcTypesControlled = onHiddenArcTypesChange !== undefined;
-  const [hiddenArcInternal, setHiddenArcInternal] = useState<Set<string>>(() => new Set(hiddenArcTypesProp));
-  const hiddenArcTypes = (arcTypesControlled ? hiddenArcTypesProp : undefined) ?? hiddenArcInternal;
+  const [controls, setControls] = useControls(DEFAULT_OC_DECLARE_CONTROLS, {
+    controls: controlsProp,
+    onControlsChange,
+    defaultControls,
+  });
+  const { textLabels, direction: dir } = controls;
+  const setTextLabels = useCallback((textLabels: boolean) => setControls({ textLabels }), [setControls]);
+  const setDir = useCallback((direction: LayoutDirection) => setControls({ direction }), [setControls]);
+  const hiddenArcTypes = useMemo(() => new Set(controls.hiddenArcTypes), [controls.hiddenArcTypes]);
   const toggleArcType = useCallback(
-    (t: string) => {
-      setHiddenArcInternal((cur) => {
-        const base = arcTypesControlled ? (hiddenArcTypesProp ?? cur) : cur;
-        const next = new Set(base);
-        if (next.has(t)) next.delete(t);
-        else next.add(t);
-        onHiddenArcTypesChange?.(next);
-        return arcTypesControlled ? cur : next;
-      });
-    },
-    [arcTypesControlled, hiddenArcTypesProp, onHiddenArcTypesChange],
+    (t: string) =>
+      setControls((cur) => ({
+        hiddenArcTypes: cur.hiddenArcTypes.includes(t)
+          ? cur.hiddenArcTypes.filter((x) => x !== t)
+          : [...cur.hiddenArcTypes, t],
+      })),
+    [setControls],
   );
-
-  const objTypesControlled = onHiddenObjectTypesChange !== undefined;
-  const [hiddenObjInternal, setHiddenObjInternal] = useState<Set<string>>(
-    () => new Set(hiddenObjectTypesProp),
-  );
-  const hiddenObjectTypes = (objTypesControlled ? hiddenObjectTypesProp : undefined) ?? hiddenObjInternal;
+  const hiddenObjectTypes = useMemo(() => new Set(controls.hiddenObjectTypes), [controls.hiddenObjectTypes]);
   const setHiddenObjectTypes = useCallback(
-    (next: Set<string>) => {
-      onHiddenObjectTypesChange?.(next);
-      if (!objTypesControlled) setHiddenObjInternal(next);
-    },
-    [objTypesControlled, onHiddenObjectTypesChange],
+    (next: Set<string>) => setControls({ hiddenObjectTypes: [...next] }),
+    [setControls],
   );
   // Bumped after mutations that add positionless nodes; effect-run so the layout reads the committed model.
   const [relayoutTick, setRelayoutTick] = useState(0);
@@ -1112,19 +1093,12 @@ const OCDeclareVizInner = forwardRef<OCDeclareVizHandle, OCDeclareVizProps>(func
     return [...s].sort();
   }, [value, activityInvolvements]);
 
-  // Uncontrolled: a non-destructive visibility hide that never mutates the model. Controlled: the
-  // host owns the semantics (typically a lossless projection) and passes the full activities list.
-  const activitiesControlled = onHiddenActivitiesChange !== undefined;
-  const [hiddenActInternal, setHiddenActInternal] = useState<Set<string>>(
-    () => new Set(hiddenActivitiesProp),
-  );
-  const hiddenActivities = (activitiesControlled ? hiddenActivitiesProp : undefined) ?? hiddenActInternal;
+  // A visibility hide that never mutates the model. A host that projects (OCDeclareViewer) passes
+  // the projected model and the full `activities` list.
+  const hiddenActivities = useMemo(() => new Set(controls.hiddenActivities), [controls.hiddenActivities]);
   const setHiddenActivities = useCallback(
-    (next: Set<string>) => {
-      onHiddenActivitiesChange?.(next);
-      if (!activitiesControlled) setHiddenActInternal(next);
-    },
-    [activitiesControlled, onHiddenActivitiesChange],
+    (next: Set<string>) => setControls({ hiddenActivities: [...next] }),
+    [setControls],
   );
   const modelActivities = useMemo(() => {
     if (!value) return [] as string[];
@@ -1201,7 +1175,7 @@ const OCDeclareVizInner = forwardRef<OCDeclareVizHandle, OCDeclareVizProps>(func
         : null,
     [viz],
   );
-  useRegisterExport("oc-declare", exportSource);
+  useRegisterExport(exportKey ?? "oc-declare", exportSource);
 
   const colorMode = useIsDarkMode() ? "dark" : "light";
 
@@ -1257,35 +1231,38 @@ const OCDeclareVizInner = forwardRef<OCDeclareVizHandle, OCDeclareVizProps>(func
                     Projected view · read-only (show all activities to edit)
                   </div>
                 )}
-                <div className="pointer-events-auto">
-                  <ControlsCard
-                    direction={dir}
-                    onDirectionChange={setDir}
-                    textLabels={textLabels}
-                    onTextLabelsChange={setTextLabels}
-                    hiddenArcTypes={hiddenArcTypes}
-                    onToggleArcType={toggleArcType}
-                    objectTypes={modelObjectTypes}
-                    hiddenObjectTypes={hiddenObjectTypes}
-                    objectTypeCounts={objectTypeCounts}
-                    onSetHiddenObjectTypes={setHiddenObjectTypes}
-                    activities={chromeActivities}
-                    showActivities={activityPicker}
-                    activityCounts={eventTypeCounts}
-                    hiddenActivities={hiddenActivities}
-                    onSetHiddenActivities={setHiddenActivities}
-                    usedArcTypes={usedArcTypes}
-                    showCombined={combineEfEp}
-                    arcsCount={
-                      arcsCount ??
-                      (effectiveValue
-                        ? visibleArcCount(effectiveValue, hiddenArcTypes, hiddenObjectTypes)
-                        : undefined)
-                    }
-                    activityColor={activityColor}
-                    objectTypeColor={objectTypeColor}
-                  />
-                </div>
+                {settings && (
+                  <div className="pointer-events-auto">
+                    <SettingsCard
+                      direction={dir}
+                      onDirectionChange={setDir}
+                      textLabels={textLabels}
+                      onTextLabelsChange={setTextLabels}
+                      hiddenArcTypes={hiddenArcTypes}
+                      onToggleArcType={toggleArcType}
+                      objectTypes={modelObjectTypes}
+                      hiddenObjectTypes={hiddenObjectTypes}
+                      objectTypeCounts={objectTypeCounts}
+                      onSetHiddenObjectTypes={setHiddenObjectTypes}
+                      activities={chromeActivities}
+                      showActivities={activityPicker}
+                      activityCounts={eventTypeCounts}
+                      hiddenActivities={hiddenActivities}
+                      onSetHiddenActivities={setHiddenActivities}
+                      usedArcTypes={usedArcTypes}
+                      showCombined={combineEfEp}
+                      arcsCount={
+                        arcsCount ??
+                        (effectiveValue
+                          ? visibleArcCount(effectiveValue, hiddenArcTypes, hiddenObjectTypes)
+                          : undefined)
+                      }
+                      activityColor={activityColor}
+                      objectTypeColor={objectTypeColor}
+                      fixed={fixedControls ?? fixedOcDeclareControls(controlsProp, onControlsChange)}
+                    />
+                  </div>
+                )}
               </div>
             </Panel>
           </ReactFlow>

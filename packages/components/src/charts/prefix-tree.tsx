@@ -18,13 +18,15 @@ import {
 } from "../kit";
 import { useFitText } from "../kit/fit-label";
 import { useElementSize } from "../kit/hooks";
-import { useViewSetting } from "../viewer/view-state";
-import { useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
+import { type EngineViewProps, LoadGate, useLoad } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import { useViewerConfig, type ViewerConfig } from "../viewer/viewer-config";
 
 export interface PrefixNode {
   parent?: number | null;
   activity: string;
-  depth: number;
+  /** Events from the root (the root is 0). Default: derived from `parent`. */
+  depth?: number;
   cases: number;
   ending: number;
   median_remaining_ms?: number | null;
@@ -38,28 +40,41 @@ export interface PrefixTree {
   min_cases: number;
 }
 
-/** Settings that change what the engine computes. */
+export type PrefixTreeColorBy = "remaining" | "elapsed" | "activity";
+
 export interface PrefixTreeControls {
-  /** Prefixes shared by fewer than this share of all cases are hidden. */
+  /** Prefixes shared by fewer than this share of all cases are hidden. Engine parameter. Default
+   *  0.005. */
   minShare: number;
+  /** What the node colors show: median time left, time spent, or the activity color. Default
+   *  "remaining". */
+  colorBy: PrefixTreeColorBy;
+  /** The zoomed prefix, by its activities from the root; [] for the whole tree. Kept across a
+   *  recompute that renumbers the nodes. Default []. */
+  root: string[];
 }
 
-export const DEFAULT_PREFIX_TREE_CONTROLS: PrefixTreeControls = { minShare: 0.005 };
+export const DEFAULT_PREFIX_TREE_CONTROLS: PrefixTreeControls = {
+  minShare: 0.005,
+  colorBy: "remaining",
+  root: [],
+};
 
-export interface PrefixTreeViewProps extends ViewerProps<PrefixTree> {
-  controls?: PrefixTreeControls;
-  /** When given, a slider sets the smallest share of cases a shown prefix needs. */
-  onControlsChange?: (next: PrefixTreeControls) => void;
-}
+const ENGINE: readonly (keyof PrefixTreeControls)[] = ["minShare"];
+
+/** Props of {@link PrefixTreeView}. `minShare` is an engine parameter: with `onControlsChange` or
+ *  `load` a slider sets it unless it is pinned in `controls` without `onControlsChange`, else the
+ *  threshold shows as text. `colorBy` is interactive without a handler, and read-only when pinned
+ *  without `onControlsChange`. View-state keys: `minShare`,
+ *  `colorBy`, `root`. One `ViewStateProvider` serves one view. */
+export type PrefixTreeViewProps = EngineViewProps<PrefixTree, PrefixTreeControls>;
 
 /** The shares the slider steps through. */
 const SHARES = [0.0001, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1];
 
 const fmtShare = (x: number) => `${+(x * 100).toPrecision(2)}%`;
 
-type ColorBy = "remaining" | "elapsed" | "activity";
-
-const COLOR_OPTIONS: Option<ColorBy>[] = [
+const COLOR_OPTIONS: Option<PrefixTreeColorBy>[] = [
   {
     value: "remaining",
     label: "Time left",
@@ -107,12 +122,54 @@ function place(nodes: PrefixNode[], children: number[][], root: number, height: 
  * Every trace as a path through a tree of shared prefixes, laid out left to right. A node's height is
  * the number of cases starting with its prefix; the gap under a node's children is the cases that end
  * there or take a rare branch. Click a node to zoom into its subtree.
+ * Honors: colorOf, format.duration.
  */
-export function PrefixTreeView({ data, colorOf, format, controls, onControlsChange }: PrefixTreeViewProps) {
-  const cfg = useViewerConfig({ colorOf, format });
-  const [colorBy, setColorBy] = useViewSetting<ColorBy>("prefixTree.color", "remaining");
-  // The zoomed prefix by its activities, so it survives a recompute that renumbers the nodes.
-  const [rootPath, setRootPath] = useState<string[]>([]);
+export function PrefixTreeView(props: PrefixTreeViewProps) {
+  const { data, load, controls: controlled, onControlsChange, defaultControls, ...config } = props;
+  const [controls, set] = useControls(DEFAULT_PREFIX_TREE_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const state = useLoad(data, load, controls, ENGINE);
+  const editable =
+    (onControlsChange !== undefined || load !== undefined) &&
+    !isFixedControl(controlled, onControlsChange, "minShare");
+  const colorFixed = isFixedControl(controlled, onControlsChange, "colorBy");
+  return (
+    <LoadGate state={state} label="building the prefix tree">
+      {(d) => (
+        <PrefixTreeBody
+          {...config}
+          data={d}
+          controls={controls}
+          set={set}
+          editable={editable}
+          colorFixed={colorFixed}
+        />
+      )}
+    </LoadGate>
+  );
+}
+
+function PrefixTreeBody({
+  data,
+  controls,
+  set,
+  editable,
+  colorFixed,
+  ...config
+}: ViewerConfig & {
+  data: PrefixTree;
+  controls: PrefixTreeControls;
+  set: (patch: Partial<PrefixTreeControls>) => void;
+  editable: boolean;
+  colorFixed: boolean;
+}) {
+  const cfg = useViewerConfig(config);
+  const { colorBy, root: rootPath } = controls;
+  const setColorBy = (colorBy: PrefixTreeColorBy) => set({ colorBy });
+  const setRootPath = (root: string[]) => set({ root });
   const [hovered, setHovered] = useState<number | null>(null);
   const { show, hide, tooltip } = useChartTooltip();
   const { ref: boxRef, size } = useElementSize<HTMLDivElement>();
@@ -127,6 +184,18 @@ export function PrefixTreeView({ data, colorOf, format, controls, onControlsChan
       if (n.parent != null) ch[n.parent].push(i);
     });
     return ch;
+  }, [data.nodes]);
+  const depths = useMemo(() => {
+    const out: number[] = [];
+    const depthOf = (i: number): number => {
+      if (out[i] !== undefined) return out[i];
+      const n = data.nodes[i];
+      const parent = n.parent;
+      out[i] = n.depth ?? (parent != null && parent !== i ? depthOf(parent) + 1 : 0);
+      return out[i];
+    };
+    for (let i = 0; i < data.nodes.length; i++) depthOf(i);
+    return out;
   }, [data.nodes]);
   const focus = useMemo(() => {
     let at = 0;
@@ -150,18 +219,16 @@ export function PrefixTreeView({ data, colorOf, format, controls, onControlsChan
   );
 
   if (data.nodes.length <= 1) {
-    if (!data.nodes[0]?.cases || !onControlsChange)
+    if (!data.nodes[0]?.cases || !editable)
       return <EmptyState icon={<PiTreeView />} title="No traces" description="This log has no events." />;
     return (
       <Flex direction="column" style={{ height: "100%", minHeight: 0 }}>
         <Toolbar
           end={
             <ShareSlider
-              value={controls?.minShare ?? DEFAULT_PREFIX_TREE_CONTROLS.minShare}
+              value={controls.minShare}
               minCases={data.min_cases}
-              onChange={(minShare) =>
-                onControlsChange({ ...(controls ?? DEFAULT_PREFIX_TREE_CONTROLS), minShare })
-              }
+              onChange={(minShare) => set({ minShare })}
             />
           }
         />
@@ -208,13 +275,11 @@ export function PrefixTreeView({ data, colorOf, format, controls, onControlsChan
     <Flex direction="column" style={{ height: "100%", minHeight: 0 }}>
       <Toolbar
         end={
-          onControlsChange ? (
+          editable ? (
             <ShareSlider
-              value={controls?.minShare ?? DEFAULT_PREFIX_TREE_CONTROLS.minShare}
+              value={controls.minShare}
               minCases={data.min_cases}
-              onChange={(minShare) =>
-                onControlsChange({ ...(controls ?? DEFAULT_PREFIX_TREE_CONTROLS), minShare })
-              }
+              onChange={(minShare) => set({ minShare })}
             />
           ) : (
             <Text size="1" color="gray">
@@ -260,7 +325,13 @@ export function PrefixTreeView({ data, colorOf, format, controls, onControlsChan
           })}
         </nav>
         <span style={{ width: 8 }} />
-        <OptionMenu label="Color" value={colorBy} options={COLOR_OPTIONS} onChange={setColorBy} />
+        <OptionMenu
+          label="Color"
+          value={colorBy}
+          options={COLOR_OPTIONS}
+          onChange={setColorBy}
+          readOnly={colorFixed}
+        />
       </Toolbar>
 
       <div style={{ padding: "14px 16px 0" }}>
@@ -322,7 +393,7 @@ export function PrefixTreeView({ data, colorOf, format, controls, onControlsChan
                         value: fmtPct(n.cases / Math.max(1, parent?.cases ?? n.cases)),
                       },
                       ...(n.ending > 0 ? [{ label: "End here", value: fmtInt(n.ending) }] : []),
-                      ...(n.depth >= data.max_depth && n.cases > n.ending
+                      ...(depths[i] >= data.max_depth && n.cases > n.ending
                         ? [{ label: "Not shown", value: `events after the first ${data.max_depth}` }]
                         : []),
                       ...(n.median_elapsed_ms

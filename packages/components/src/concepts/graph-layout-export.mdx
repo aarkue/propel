@@ -1,0 +1,311 @@
+import { Canvas, Controls, Meta } from "@storybook/addon-docs/blocks";
+import * as Export from "../viewer/export.stories";
+
+<Meta title="Getting Started/Graph Layout & Export" tags={["dev"]} />
+
+# Graph layout & export
+
+The graph viewers (DFG, OC-DFG, OC-DECLARE, Petri net, object-centric Petri net, process tree, OCEL
+type graph, extraction blueprint) place their nodes, route their edges and draw their SVG export with
+rust4pm's visualization. The core package does not include it. A host passes it to the viewers as a
+`VizTransport` in [`ViewerConfig.viz`](?path=/docs/getting-started-viewer-configuration--docs).
+Without it, the graph viewers place their nodes in a plain row, column or grid and have no SVG
+export.
+
+Any viewer can be exported as an image when it is wrapped in a `ViewerExportFrame`, which renders the
+only export control of this package.
+
+## Setting up `viz`
+
+### In the browser
+
+`wasmViz` runs the bindings in the browser, from a wasm build that ships inside the package:
+
+```tsx
+import { ViewerConfigProvider, DFGViewer, PetriNetViewer } from "@r4pm/components";
+import { wasmViz } from "@r4pm/components/viz/wasm";
+
+<ViewerConfigProvider value={{ viz: wasmViz }}>
+  <DFGViewer data={dfg} />
+  <PetriNetViewer data={net} />
+</ViewerConfigProvider>;
+```
+
+The wasm sits behind its own subpath, so an app that never imports `@r4pm/components/viz/wasm`
+bundles none of it. It is inlined as base64, which works in any bundler without asset configuration,
+and loads on the first layout. The inlined module is roughly 700 KB gzipped. To load the `.wasm`
+from somewhere else, e.g., a URL your server hosts, call `setVizWasm(source)` from the same subpath
+before the first layout. It takes anything wasm-bindgen's init takes: a URL, a `Response`, bytes or a
+compiled `WebAssembly.Module`.
+
+### On a backend
+
+A host that already runs rust4pm (a server, a desktop app, a worker) can run the bindings there and
+ship no wasm at all. A `VizTransport` has one method: call the binding
+`process_mining::<fn>` with the given JSON arguments and return its JSON
+result.
+
+```ts
+import type { VizTransport } from "@r4pm/components";
+
+const viz: VizTransport = {
+  call: (fn, args) => callMyBackend(`process_mining::${fn}`, args),
+};
+```
+
+A host with a rust4pm backend passes it this way. The embedded wasm and a backend give the same layouts and
+the same SVG.
+
+### Edge routing
+
+`ViewerConfig.routing` sets how the process maps (DFG, OC-DFG, OCEL type graph) route their edges:
+`"diagonal"` for flowing edges, `"orthogonal"` for straight channels with right-angle bends. Unset,
+each model keeps its own default.
+
+## Dragging
+
+In the DFG, Petri net and OC-DECLARE viewers, a dragged node stays where the user drops it, and its
+edges are routed again around it. The SVG export draws the layout on screen, including dragged nodes
+and on-screen styling such as highlights, dimming and heatmaps.
+
+## Exporting images
+
+Wrapping a viewer in `ViewerExportFrame` adds a download menu in its corner. A viewer without a frame
+around it cannot be exported.
+
+```tsx
+import { ViewerExportFrame, PetriNetViewer } from "@r4pm/components";
+
+<ViewerExportFrame filename="petri-net" style={{ height: 400 }}>
+  <PetriNetViewer data={net} />
+</ViewerExportFrame>;
+```
+
+The frame is `position: relative` and takes a `style`, so it can also be the sizing box of the
+viewer (see [Sizing](?path=/docs/getting-started-sizing--docs)). In a dockable panel or a full-height
+shell, hand it the size of the panel:
+
+```tsx
+<ViewerExportFrame style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column" }}>
+  <div data-export-root style={{ flex: 1, minHeight: 0, position: "relative" }}>
+    <OCDFGViewer data={ocdfg} />
+  </div>
+</ViewerExportFrame>
+```
+
+<Canvas of={Export.Default} />
+
+<Controls of={Export.Default} />
+
+### What the menu offers
+
+There are two ways to turn a viewer into an image, and the frame offers both whenever it can.
+
+The first group is headed with the viewer's own name (Petri net, Directly-follows graph, and so on).
+It redraws the viewer's model as SVG. The result stays crisp at any size and opens in Illustrator or
+Inkscape. Its PNG and JPEG entries rasterize that same SVG at the chosen scale.
+
+The **Screenshot** group is an html-to-image snapshot of the frame content. It captures what is
+actually on screen, including the chrome the SVG route leaves out: settings cards, legend overlays,
+selection highlights, hover state.
+
+The screenshot is the right choice for the panel as the user sees it, and the SVG for a figure. The
+raster entries honor the Scale submenu (1x, 2x, 4x); SVG ignores it.
+
+Content that registers no vector source at all works too. For a stat panel, a table, or your own
+markup, the menu shows the screenshot entries alone.
+
+<Canvas of={Export.Snapshot} />
+
+### Framing the screenshot
+
+The snapshot route reads two data attributes inside the frame.
+
+| Attribute | Effect |
+| --- | --- |
+| `data-export-root` | Snapshot this subtree instead of the whole frame. Put it on the content and leave selectors and toolbars outside it. Absent, the whole frame is captured. |
+| `data-export-ignore` | Drop this element from the snapshot. The export button already carries it and never appears in its own image. |
+
+```tsx
+<ViewerExportFrame filename="throughput">
+  <Toolbar data-export-ignore />
+  <div data-export-root>
+    <MyChart />
+  </div>
+</ViewerExportFrame>
+```
+
+### Which viewers draw an SVG
+
+These viewers register an SVG source as soon as they sit inside a frame.
+
+| Viewer | Default key |
+| --- | --- |
+| `PetriNetViewer` | `petri-net` |
+| `ObjectCentricPetriNetViewer` | `ocpn` |
+| `PetriNetSimulator` | `petri-net-simulator` |
+| `ObjectCentricPetriNetSimulator` | `ocpn-simulator` |
+| `DFGViewer`, `OCDFGViewer`, `DfgDiffViewer` | `dfg` |
+| `OCDeclareViz`, `OCDeclareViewer` | `oc-declare` |
+| `OcelTypeGraph` | `ocel-type-graph` |
+| Process tree viewer and editor | `process-tree` |
+| `LogVariants` | `log-variants` |
+| `TraceAlignmentStrip`, `DeviationAlignmentStrip` | only with `exportKey` |
+
+The graph viewers need `viz` for their SVG; without it, only the screenshot works for them.
+`LogVariants` and the alignment strips draw their SVG themselves.
+
+### Several viewers in one frame
+
+Each registration key gets its own group, so a panel holding two viewers offers both plus the
+screenshot. Keys have to be unique inside a frame. Two viewers registering the same key collapse into
+one entry and one of them loses its export. `exportKey` is how you separate them:
+
+```tsx
+<ViewerExportFrame filename="comparison">
+  <PetriNetViewer data={before} exportKey="petri-before" />
+  <PetriNetViewer data={after} exportKey="petri-after" />
+</ViewerExportFrame>
+```
+
+Every view that registers a vector source takes `exportKey`, and the workbenches pass it to their
+inner view.
+
+### Saving somewhere other than the downloads folder
+
+The frame triggers a browser download by default. `onSave` takes the bytes instead, for a native save
+dialog, an upload, or a blob in your own store.
+
+```tsx
+<ViewerExportFrame filename="dfg" onSave={(bytes, name, mime) => backend.saveBytes(bytes, name, mime)}>
+  <DFGViewer data={dfg} />
+</ViewerExportFrame>
+```
+
+### When an export fails
+
+The menu stays open across an export and closes itself only on success. A failure leaves the menu
+open on its error message, calls `onError`, and fires a `propel:export-error` window event with the
+message in `detail`.
+
+```tsx
+import { EXPORT_ERROR_EVENT } from "@r4pm/components";
+
+useEffect(() => {
+  const onErr = (e: Event) => toast.error((e as CustomEvent<string>).detail);
+  window.addEventListener(EXPORT_ERROR_EVENT, onErr);
+  return () => window.removeEventListener(EXPORT_ERROR_EVENT, onErr);
+}, []);
+```
+
+### Registering your own source
+
+Anything inside a frame can advertise an SVG, not only this package's viewers. Build the string and
+register it. `toSvg` runs at click time and always sees current state.
+
+<Canvas of={Export.CustomSource} />
+
+```tsx
+import { useRegisterExport, type VectorExportSource } from "@r4pm/components";
+
+function Sparkline({ values }) {
+  const svg = useMemo(() => buildSvg(values), [values]);
+  const source = useMemo<VectorExportSource>(
+    () => ({ label: "Throughput", toSvg: () => svg }),
+    [svg],
+  );
+  useRegisterExport("sparkline", source);
+  return <div dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+```
+
+Keep the `source` object identity stable, by memoizing it or reading live state through a ref. An
+object rebuilt every render re-registers every render. Return `null` from `toSvg` while there is
+nothing to draw and the menu reports that instead of downloading an empty file. `menuExtras` adds
+per-source menu content, which is how `LogVariants` offers its row-limit picker.
+
+### Moving the button
+
+The export button sits top-right at `z-index: 20`. Viewers with their own top-right controls (the DFG
+settings card, the blueprint toolbar) leave room for it. If yours collides, move it:
+
+```tsx
+<ViewerExportFrame menuPlacement="bottom-left">...</ViewerExportFrame>
+```
+
+`showMenu={false}` hides the control while keeping the export context alive, which is what compact
+previews use.
+
+## Laying out a model yourself
+
+The helpers the viewers use are exported too, for a custom renderer or just for coordinates.
+`layoutModel` lays out a rust4pm model: `dfg`, `ocdfg`, `oc_declare`, `petri_net`, `ocpn`,
+`process_tree` or `type_graph`. The result holds the layout and, per graph node and edge, the model
+element behind it.
+
+```ts
+import { layoutModel, modelSvg } from "@r4pm/components";
+import { wasmViz } from "@r4pm/components/viz/wasm";
+
+const laid = await layoutModel(wasmViz, "dfg", dfg);
+laid.nodes[0]; // the activity (or start/end) behind graph node 0
+laid.layout.nodes[0].center; // { x, y }
+laid.layout.edges[0].points; // [{ x, y }, ...] border to border, source first
+
+const svg = await modelSvg(wasmViz, "dfg", dfg, laid.layout);
+```
+
+`rerouteModel(viz, laid, positions)` routes the edges again over new node centres, one per node in
+graph order, e.g., after a drag. `modelSvg` takes `overrides` (per node and per edge: `fill`,
+`stroke`, `stroke_width`, `opacity`, `dash`, `extra_label`) to draw single elements differently
+from the model's own style.
+
+## Graphs without a model
+
+To lay out a graph no rust4pm model covers, build a graphlay `GraphRequest` and pass it to
+`layoutGraph`. Nodes and edges are addressed by index, and the layout holds one placement per node
+and one route per edge, in the same order.
+
+```ts
+import { layoutGraph } from "@r4pm/components";
+import { wasmViz } from "@r4pm/components/viz/wasm";
+
+const box = { size: { width: 120, height: 40 } };
+const layout = await layoutGraph(wasmViz, {
+  graph: {
+    nodes: [box, box, box],
+    edges: [
+      { source: 0, target: 1 },
+      { source: 1, target: 2 },
+    ],
+  },
+  preset: "layered",
+  options: { direction: "topbottom" },
+});
+
+layout.nodes[1].center; // { x, y }
+layout.edges[0].points; // [{ x, y }, ...] border to border, source first
+```
+
+`preset` picks the kind of drawing (`layered`, `process_map`, `hub_and_spoke` or
+`hub_and_spoke_flow`), and `options` changes fields of it (graphlay's `LayoutOptions`, deep-merged).
+`rerouteGraph(viz, request, positions)` keeps every node at the given centre and routes the edges
+again. `layoutTree(viz, request)` lays out a rooted tree or forest.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| No export button anywhere | no `ViewerExportFrame` around the viewer | wrap it |
+| Only "Screenshot" in the menu | that viewer registers no vector source, or the frame sits inside the viewer instead of around it | check the table above; move the frame outward |
+| "nothing to export (source produced null)" | `toSvg` ran before layout finished, the viewer has no data yet, or a graph viewer has no `viz` | export once the graph has rendered; set `ViewerConfig.viz` |
+| Image includes the toolbar or selector | no `data-export-root` | mark the content subtree |
+| Two viewers, only one exportable | shared registration key | give each an `exportKey` |
+| Blank or clipped screenshot | the frame has no height and there is nothing to capture | give the frame or its child a real height |
+| Export button overlaps viewer controls | default `top-right` placement | pass `menuPlacement` |
+| Graph nodes in a plain row or column | no `viz` configured | set `ViewerConfig.viz` |
+
+## See also
+
+- [Viewer Configuration](?path=/docs/getting-started-viewer-configuration--docs): the shared configuration `viz` and `routing` belong to.
+- [Sizing](?path=/docs/getting-started-sizing--docs): giving a viewer the box it needs.

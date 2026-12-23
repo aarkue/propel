@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useMemo } from "react";
 import { softBadgeStyle } from "../dfg/util/colors";
-import { useColorOf } from "../viewer/viewer-config";
+import { useColorOf, type KeyColorResolver } from "../viewer/viewer-config";
 const SILENT = "τ";
 const SILENT_COLOR = "#9ca3af";
 
@@ -31,7 +31,7 @@ export interface ObjectCentricSequenceProps {
   steps: OcSequenceStep[];
   /** Object type -> color (hex). Defaults to the ambient `ViewerConfig` colorOf
    *  (scope "objectType"), falling back to a stable hashed palette. */
-  colorOf?: (objectType: string) => string;
+  colorOf?: KeyColorResolver;
   /** Activity name -> chevron-chip color. Defaults to the ambient `ViewerConfig` colorOf
    *  (scope "activity"), falling back to a stable hashed palette. */
   activityColorOf?: (activity: string) => string;

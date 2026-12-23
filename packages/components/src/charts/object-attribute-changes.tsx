@@ -7,12 +7,12 @@ export interface ObjectAttributeChangesChartProps {
   /** One object's attribute changes over time (from `get_object_attribute_changes`). */
   data: ObjectAttributeChanges;
   /** The object id being plotted (shown in the title). */
-  objectID: string;
+  objectId: string;
 }
 
 /** Plots one object's attribute values over time: numeric as filled time-series, categorical as colored bands. */
-export function ObjectAttributeChangesChart({ data, objectID }: ObjectAttributeChangesChartProps) {
-  const plotData = useMemo(() => buildPlotData(data, objectID), [data, objectID]);
+export function ObjectAttributeChangesChart({ data, objectId }: ObjectAttributeChangesChartProps) {
+  const plotData = useMemo(() => buildPlotData(data, objectId), [data, objectId]);
 
   const layout: Partial<Plotly.Layout> = {
     title: {

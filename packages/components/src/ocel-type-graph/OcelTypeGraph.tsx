@@ -17,7 +17,16 @@ import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, use
 import { PiArrowsOut } from "react-icons/pi";
 import { useIsDarkMode } from "../viewer/dark-mode";
 import { useRegisterExport, type VectorExportSource } from "../viewer/export";
-import { type ColorResolver, colorForKey, type FlowProps, useViewerConfig } from "../viewer/viewer-config";
+import { useElementMenu } from "../viewer/element-menu";
+import {
+  type ColorResolver,
+  colorForKey,
+  type EdgeRouting,
+  type FlowProps,
+  useViewerConfig,
+  type ViewerConfig,
+  type ViewerTarget,
+} from "../viewer/viewer-config";
 import { modelSvg, type VizTransport } from "../viz";
 import type { Point } from "../viz/types";
 import {
@@ -32,7 +41,6 @@ import {
   typeGraphOverrides,
 } from "./type-graph";
 
-// Above this many visible nodes, warn + cap (top-count first) instead of silently dropping.
 const VISIBLE_CAP = 60;
 const EDGE_WIDTH = 1.6;
 const EDGE_COLOR = "var(--gray-11)";
@@ -47,7 +55,9 @@ export interface OcelTypeGraphNode {
 /** A qualified relation between two types. One from an object type is drawn as O2O (dashed), one
  *  from an event type as E2O. */
 export interface OcelTypeGraphEdge {
-  id: string;
+  /** The id `edgeStyle` and `onEdgeClick` get. Default: `typeGraphEdgeId` (source, target and
+   *  qualifier). */
+  id?: string;
   source: string;
   target: string;
   qualifier?: string;
@@ -64,8 +74,20 @@ export interface OcelTypeGraphProps {
   edgeStyle?: (id: string) => { color?: string; width?: number; dimmed?: boolean } | undefined;
   onNodeClick?: (id: string) => void;
   onEdgeClick?: (id: string) => void;
+  /** Called on a node click too (after `onNodeClick`): scope `"activity"` for an event type,
+   *  `"objectType"` for an object type, key the type's label, data `{ id }`. Defaults to
+   *  `ViewerConfig.onSelect`. */
+  onSelect?: ViewerConfig["onSelect"];
+  /** Right-click actions on nodes (scopes as for `onSelect`). Defaults to `ViewerConfig.actions`. */
+  actions?: ViewerConfig["actions"];
+  /** Right-click on a node, for a host-built menu. Defaults to `ViewerConfig.onElementContextMenu`. */
+  onElementContextMenu?: ViewerConfig["onElementContextMenu"];
+  /** Edge routing of the layout. Defaults to `ViewerConfig.routing`. */
+  routing?: EdgeRouting;
   /** Host-controlled visible node subset (scope). Omit to show all. Pair with a `TypeScopeSelector`. */
   visibleNodeIds?: Iterable<string>;
+  /** Most nodes drawn; above it the ones with the highest counts are kept, with a note. Default 60. */
+  visibleCap?: number;
   /** Shared color resolver (`(scope, key) => hex`); defaults to the ViewerConfig / deterministic
    *  palette, so node colors match the app's other viewers. */
   colorOf?: ColorResolver;
@@ -74,6 +96,8 @@ export interface OcelTypeGraphProps {
   viz?: VizTransport;
   /** Settings of the React Flow canvas that replace the view's own (see {@link FlowProps}). */
   flowProps?: FlowProps;
+  /** Export-registry key; override to avoid a collision when multiple viewers share one export frame. */
+  exportKey?: string;
   className?: string;
 }
 
@@ -239,13 +263,24 @@ function OcelTypeGraphInner({
   edgeStyle,
   onNodeClick,
   onEdgeClick,
+  onSelect,
+  actions,
+  onElementContextMenu,
+  routing,
   colorOf,
   viz,
   visibleNodeIds,
+  visibleCap = VISIBLE_CAP,
   flowProps,
+  exportKey,
 }: OcelTypeGraphProps) {
   const { fitView } = useReactFlow();
-  const cfg = useViewerConfig({ colorOf, viz });
+  const cfg = useViewerConfig({ colorOf, viz, routing, onSelect, actions, onElementContextMenu });
+  const { contextMenu, menu } = useElementMenu(cfg);
+  const targetOf = (id: string): ViewerTarget | undefined => {
+    const n = nodeById.get(id);
+    return n && { scope: scopeOf(n.kind), key: n.label, data: { id } };
+  };
   const isDark = useIsDarkMode();
   const colorFor = useCallback(
     (kind: "event" | "object", label: string): string =>
@@ -262,14 +297,14 @@ function OcelTypeGraphInner({
   const { visibleIds, capped } = useMemo(() => {
     let ids = (scopeSet ? [...scopeSet] : allIds).filter((id) => nodeById.has(id));
     let capped = false;
-    if (ids.length > VISIBLE_CAP) {
+    if (ids.length > visibleCap) {
       capped = true;
       ids = [...ids]
         .sort((a, b) => (nodeById.get(b)?.count ?? 0) - (nodeById.get(a)?.count ?? 0))
-        .slice(0, VISIBLE_CAP);
+        .slice(0, visibleCap);
     }
     return { visibleIds: new Set(ids), capped };
-  }, [scopeSet, allIds, nodeById]);
+  }, [scopeSet, allIds, nodeById, visibleCap]);
 
   // In the order of `nodes`, so the same scope gives the same graph whatever order it was picked in.
   const indexed = useMemo(
@@ -377,7 +412,7 @@ function OcelTypeGraphInner({
     () => ({ label: "OCEL type graph", toSvg: () => toSvgRef.current() }),
     [],
   );
-  useRegisterExport("ocel-type-graph", exportSource);
+  useRegisterExport(exportKey ?? "ocel-type-graph", exportSource);
 
   // Refit only when a new layout lands (structure change), not on pan/zoom.
   // biome-ignore lint/correctness/useExhaustiveDependencies: fit only when a new layout lands.
@@ -405,7 +440,7 @@ function OcelTypeGraphInner({
         </Button>
         {capped && (
           <span style={{ fontSize: 11, color: "var(--amber-11)" }}>
-            showing top {VISIBLE_CAP}, refine the scope to see more
+            showing top {visibleCap}, refine the scope to see more
           </span>
         )}
       </div>
@@ -415,7 +450,16 @@ function OcelTypeGraphInner({
         edges={rfEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onNodeClick={(_e, node) => onNodeClick?.(node.id)}
+        onNodeClick={(_e, node) => {
+          onNodeClick?.(node.id);
+          const t = targetOf(node.id);
+          if (t) cfg.onSelect?.(t);
+        }}
+        onNodeContextMenu={(e, node) => {
+          const t = targetOf(node.id);
+          const open = t && contextMenu(t.scope);
+          if (t && open) open(t, e);
+        }}
         onEdgeClick={(_e, edge) => onEdgeClick?.(edge.id)}
         minZoom={0.1}
         maxZoom={3}
@@ -425,6 +469,7 @@ function OcelTypeGraphInner({
         proOptions={{ hideAttribution: true }}
         {...flowProps}
       />
+      {menu}
     </div>
   );
 }

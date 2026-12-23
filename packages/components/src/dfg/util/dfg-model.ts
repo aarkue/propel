@@ -3,11 +3,11 @@ import { formatDurationMs } from "./duration";
 export type DfgMetric = "count" | "pct_source" | "mean" | "median" | "p90" | "min" | "max";
 
 export interface DfgArcDuration {
-  mean_ms: number;
-  median_ms: number;
-  p90_ms: number;
-  min_ms: number;
-  max_ms: number;
+  mean_ms?: number;
+  median_ms?: number;
+  p90_ms?: number;
+  min_ms?: number;
+  max_ms?: number;
 }
 
 export function isPerformanceMetric(m: DfgMetric): boolean {
@@ -70,6 +70,7 @@ export interface DfgArc {
 
 /** Coverage stats shown next to the edge slider. */
 export interface DfgCoverage {
-  edges: { shown: number; total: number; sliderMax: number; pct: number };
+  /** `steps` are the slider values at which the shown arcs change. */
+  edges: { shown: number; total: number; steps: number[]; pct: number };
   activities: { shown: number; total: number; pct: number };
 }

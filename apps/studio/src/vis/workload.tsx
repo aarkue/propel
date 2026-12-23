@@ -16,7 +16,7 @@ const GROUP_BY: Option<string>[] = [
   { value: "org:role", label: "Role", description: "The role of each event's resource (org:role)" },
 ];
 
-type Controls = WorkloadControls & { groupBy: string };
+type Controls = Pick<WorkloadControls, "timeZone"> & { groupBy: string };
 
 export const vis = defineVis({
   type: "workload",
@@ -51,7 +51,14 @@ export const vis = defineVis({
       groupLabel={GROUP_BY.find((g) => g.value === controls.groupBy)?.label ?? controls.groupBy}
       groupByOptions={GROUP_BY}
       controls={controls}
-      onControlsChange={onControlsChange && ((c) => onControlsChange({ ...controls, ...c }))}
+      // `group` is a display setting; keeping it out of the vis controls avoids a refetch.
+      onControlsChange={
+        onControlsChange &&
+        (({ groupBy, timeZone }) => {
+          if ((groupBy ?? controls.groupBy) === controls.groupBy && timeZone === controls.timeZone) return;
+          onControlsChange({ groupBy: groupBy ?? controls.groupBy, timeZone });
+        })
+      }
     />
   ),
 });

@@ -3,11 +3,13 @@ import { modelSvg } from "../viz";
 import { wasmViz } from "../viz/wasm";
 import type { OcelTypeGraphEdge, OcelTypeGraphNode } from "./OcelTypeGraph";
 import {
+  fromOcTypeGraph,
   layoutTypeGraph,
   pointAlong,
   roundedPath,
   rowsLayout,
   toTypeGraph,
+  typeGraphEdgeId,
   typeGraphOverrides,
 } from "./type-graph";
 
@@ -136,5 +138,29 @@ describe("polyline helpers", () => {
         4,
       ),
     ).toBe("M0,0 L5,5");
+  });
+});
+
+describe("rust4pm OcTypeGraph input", () => {
+  test("becomes nodes and edges with derived ids", () => {
+    const { nodes, edges } = fromOcTypeGraph({
+      nodes: [
+        { kind: "event", label: "place", count: 3 },
+        { kind: "object", label: "order", count: null },
+      ],
+      edges: [
+        { source: 0, target: 1, qualifier: "placed" },
+        { source: 0, target: 1 },
+        { source: 0, target: 9 },
+      ],
+    });
+    expect(nodes).toEqual([
+      { id: "event:place", label: "place", kind: "event", count: 3 },
+      { id: "object:order", label: "order", kind: "object" },
+    ]);
+    expect(edges.map((e) => e.id)).toEqual(["event:place->object:order:placed", "event:place->object:order"]);
+    expect(toTypeGraph(nodes, [{ source: "event:place", target: "object:order" }]).edgeIds).toEqual([
+      typeGraphEdgeId({ source: "event:place", target: "object:order" }),
+    ]);
   });
 });

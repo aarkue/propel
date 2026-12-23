@@ -11,6 +11,7 @@ import {
   newArcs,
   originAfterChange,
   viewSettings,
+  withViewSettings,
   viewStateForEdit,
   withEvaluation,
 } from "./_oc-declare-workbench";
@@ -101,27 +102,54 @@ describe("adding discovered constraints to the model", () => {
 describe("display settings", () => {
   it("come from the view state, with the viewer's defaults", () => {
     expect(viewSettings({})).toEqual({
-      direction: "RIGHT",
+      direction: "LR",
       textLabels: false,
       hiddenArcTypes: [],
       hiddenObjectTypes: [],
     });
     expect(
-      viewSettings({
-        layoutDirection: "DOWN",
-        showTextLabels: true,
-        hiddenArcTypes: ["EP"],
-        hiddenObjectTypes: 3,
-      }),
-    ).toEqual({ direction: "DOWN", textLabels: true, hiddenArcTypes: ["EP"], hiddenObjectTypes: [] });
+      viewSettings({ direction: "TB", textLabels: true, hiddenArcTypes: ["EP"], hiddenObjectTypes: 3 }),
+    ).toEqual({ direction: "TB", textLabels: true, hiddenArcTypes: ["EP"], hiddenObjectTypes: [] });
+  });
+
+  it("read the keys of panels saved before 0.6", () => {
+    expect(viewSettings({ layoutDirection: "DOWN", showTextLabels: true })).toMatchObject({
+      direction: "TB",
+      textLabels: true,
+    });
+    expect(viewSettings({ layoutDirection: "RIGHT" }).direction).toBe("LR");
+    expect(viewSettings({ direction: "LR", layoutDirection: "DOWN" }).direction).toBe("LR");
+    expect(viewSettings({ direction: "TB", layoutDirection: "RIGHT" }).direction).toBe("TB");
+    expect(viewSettings({ textLabels: false, showTextLabels: true }).textLabels).toBe(false);
+    expect(viewSettings({ showTextLabels: false }).textLabels).toBe(false);
+    expect(viewSettings({ layoutDirection: "UP" }).direction).toBe("LR");
+  });
+
+  it("are written under the current keys, keeping the rest", () => {
+    const saved = { layoutDirection: "DOWN", showTextLabels: true, hiddenActivities: ["a"] };
+    expect(withViewSettings(saved, viewSettings(saved))).toEqual({
+      direction: "TB",
+      textLabels: true,
+      hiddenArcTypes: [],
+      hiddenObjectTypes: [],
+      hiddenActivities: ["a"],
+    });
+    const both = { direction: "LR", layoutDirection: "DOWN", textLabels: false, showTextLabels: true, x: 1 };
+    expect(withViewSettings(both, viewSettings(both))).toEqual({
+      direction: "LR",
+      textLabels: false,
+      hiddenArcTypes: [],
+      hiddenObjectTypes: [],
+      x: 1,
+    });
   });
 });
 
 describe("entering Edit", () => {
   it("shows every activity", () => {
-    expect(viewStateForEdit({ hiddenActivities: ["a"], layoutDirection: "DOWN" })).toEqual({
+    expect(viewStateForEdit({ hiddenActivities: ["a"], direction: "TB" })).toEqual({
       hiddenActivities: [],
-      layoutDirection: "DOWN",
+      direction: "TB",
     });
   });
 });

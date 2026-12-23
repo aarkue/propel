@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { PiArrowLeft, PiArrowRight } from "react-icons/pi";
 import { softBadgeStyle } from "../dfg/util/colors";
-import { type ColorResolver, colorForKey, colorForSeed } from "../viewer/viewer-config";
+import { type ColorResolver, colorForSeed, useViewerConfig } from "../viewer/viewer-config";
 
 export interface OcelSchemaPathNode {
   name: string;
@@ -18,12 +18,14 @@ export interface OcelSchemaPathConnector {
 export interface OcelSchemaPathProps {
   /** Ordered nodes of the path (length N). */
   nodes: OcelSchemaPathNode[];
-  /** Relations between consecutive nodes (length N - 1). */
+  /** Relations between consecutive nodes: entry `i` joins `nodes[i]` and `nodes[i + 1]` (length
+   *  N - 1). A missing entry, or omitting the array, draws no arrow between those nodes. */
   connectors?: OcelSchemaPathConnector[];
   /** Inline, denser variant (truncated names, no qualifier labels) for tables. */
   compact?: boolean;
-  /** Shared color resolver `(scope, key) => hex`; defaults to the deterministic palette so a type
-   *  reads the same color here as in the `OcelTypeGraph`. */
+  /** Shared color resolver `(scope, key) => hex`; defaults to the `ViewerConfigProvider`'s
+   *  `colorOf`, else the deterministic palette, so a type reads the same color here as in the
+   *  `OcelTypeGraph`. */
   colorOf?: ColorResolver;
   className?: string;
 }
@@ -120,12 +122,13 @@ export function OcelSchemaPath({
   nodes,
   connectors = [],
   compact = false,
-  colorOf = colorForKey,
+  colorOf: colorOfProp,
   className,
 }: OcelSchemaPathProps) {
+  const colorOf = useViewerConfig({ colorOf: colorOfProp }).colorOf;
   const colorFor = (node: OcelSchemaPathNode): string => {
     const scope = node.kind === "event" ? "activity" : "objectType";
-    return colorOf(scope, node.name) ?? colorForSeed(`${scope}:${node.name}`);
+    return colorOf?.(scope, node.name) ?? colorForSeed(`${scope}:${node.name}`);
   };
   return (
     <span

@@ -20,6 +20,7 @@ import {
   groupNodes,
   type LeafLabel,
   moveSubtrees,
+  nodePaths,
   OPERATOR_SYMBOL,
   OPERATOR_TITLE,
   OPERATOR_TYPES,
@@ -69,6 +70,7 @@ export type TreeNodePresentation = {
   className?: string;
   style?: React.CSSProperties;
   onClick?: (e: React.MouseEvent) => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
 };
 
 export type TreeEditorProps = {
@@ -79,9 +81,15 @@ export type TreeEditorProps = {
   editable?: boolean;
   /** Fired on every structural edit with the new tree. */
   onChange?: (tree: ProcessTree) => void;
-  /** Cosmetics merged over a node's data at render time. The image export takes over its
-   *  background, border color, border width and opacity. */
-  nodeOverlay?: (id: string, data: OperatorData | LeafData) => TreeNodePresentation | undefined;
+  /** Cosmetics merged over a node's data at render time. `id` is a per-render id; `path` is the
+   *  node's stable position (child indices from the root, [] for the root, as
+   *  `ProcessTreeNodeRef.path`). The image export takes over its background, border color, border
+   *  width and opacity. */
+  nodeOverlay?: (
+    id: string,
+    data: OperatorData | LeafData,
+    path: number[],
+  ) => TreeNodePresentation | undefined;
   /** rust4pm's visualization, for the layout and the image export. Defaults to `ViewerConfig.viz`.
    *  Without one the nodes sit in a row and there is no vector export. */
   viz?: VizTransport;
@@ -97,6 +105,8 @@ type EditorCtx = {
   readOnly: boolean;
   apply: (fn: (t: EditableTree) => EditableTree) => void;
   nodeOverlay?: TreeEditorProps["nodeOverlay"];
+  /** The node's path (see `nodeOverlay`). */
+  pathOf: (id: string) => number[];
   /** Operator a dragged subtree currently hovers, so it can render its drop ring. */
   dropTarget: string | null;
   /** More than one subtree selected: per-node toolbars yield to the multi-selection toolbar. */
@@ -106,6 +116,7 @@ type EditorCtx = {
 const TreeEditorContext = createContext<EditorCtx>({
   readOnly: true,
   apply: () => {},
+  pathOf: () => [],
   dropTarget: null,
   multiSelect: false,
 });
@@ -158,9 +169,20 @@ function InnerEditor(props: TreeEditorProps & { readOnly: boolean }) {
   const groupParent = multiSelect ? parentOf(tree, multiTop[0]) : undefined;
   const groupable = groupParent !== undefined && multiTop.every((id) => parentOf(tree, id) === groupParent);
 
+  const paths = useMemo(() => nodePaths(tree), [tree]);
+  const pathOf = useCallback((id: string) => paths.get(id) ?? [], [paths]);
+  const pathOfRef = useRef(pathOf);
+  pathOfRef.current = pathOf;
   const ctx = useMemo<EditorCtx>(
-    () => ({ readOnly: props.readOnly, apply, nodeOverlay: props.nodeOverlay, dropTarget, multiSelect }),
-    [props.readOnly, apply, props.nodeOverlay, dropTarget, multiSelect],
+    () => ({
+      readOnly: props.readOnly,
+      apply,
+      nodeOverlay: props.nodeOverlay,
+      pathOf,
+      dropTarget,
+      multiSelect,
+    }),
+    [props.readOnly, apply, props.nodeOverlay, pathOf, dropTarget, multiSelect],
   );
 
   const viz = useViewerConfig({ viz: props.viz }).viz;
@@ -184,7 +206,10 @@ function InnerEditor(props: TreeEditorProps & { readOnly: boolean }) {
         const overrides = nodeStyleOverrides(shown.ids.length, (i) => {
           const node = byId.get(shown.ids[i]);
           if (!node) return undefined;
-          return { ...node.data.style, ...overlayRef.current?.(node.id, node.data)?.style };
+          return {
+            ...node.data.style,
+            ...overlayRef.current?.(node.id, node.data, pathOfRef.current(node.id))?.style,
+          };
         });
         return modelSvg(vizRef.current, "process_tree", shown.tree, shown.laid.layout, { overrides });
       },

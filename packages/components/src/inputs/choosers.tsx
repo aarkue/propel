@@ -15,24 +15,28 @@ type BadgeColor = ComponentProps<typeof Badge>["color"];
 
 type PickerPassthrough = Pick<
   FrequencyPickerProps,
-  "value" | "onChange" | "mode" | "searchable" | "showBars" | "showCutoff" | "colorOf"
+  "value" | "onChange" | "mode" | "searchable" | "showBars" | "showCutoff" | "showCounts" | "sort" | "colorOf"
 >;
 
-export function ActivityChooser({ counts, ...rest }: { counts: Record<string, number> } & PickerPassthrough) {
+/** `counts`: how often each activity occurs, or only the names (then the picker sorts by name and
+ *  shows no counts, bars or cutoff rail). */
+export type ActivityChooserProps = { counts: Record<string, number> | string[] } & PickerPassthrough;
+
+export function ActivityChooser({ counts, ...rest }: ActivityChooserProps) {
   return <FrequencyPicker items={counts} scope="activity" emptyText="No activities" {...rest} />;
 }
 
-export function ObjectTypeChooser({
-  counts,
-  ...rest
-}: { counts: Record<string, number> } & PickerPassthrough) {
+/** `counts`: how many objects each type has, or only the names (see {@link ActivityChooserProps}). */
+export type ObjectTypeChooserProps = { counts: Record<string, number> | string[] } & PickerPassthrough;
+
+export function ObjectTypeChooser({ counts, ...rest }: ObjectTypeChooserProps) {
   return <FrequencyPicker items={counts} scope="objectType" emptyText="No object types" {...rest} />;
 }
 
-export function ObjectChooser({
-  objects,
-  ...rest
-}: { objects: { id: string; involvement: number }[] } & PickerPassthrough) {
+/** `involvement`: how many events an object takes part in. */
+export type ObjectChooserProps = { objects: { id: string; involvement: number }[] } & PickerPassthrough;
+
+export function ObjectChooser({ objects, ...rest }: ObjectChooserProps) {
   return (
     <FrequencyPicker
       items={objects.map((o) => ({ key: o.id, count: o.involvement }))}
@@ -61,18 +65,7 @@ function rowStyle(highlighted: boolean): CSSProperties {
   };
 }
 
-/** Single-select dataset combobox built on Radix Popover (Radix Select can't host a search box with arrow-key nav). */
-export function DatasetSelector({
-  datasets,
-  value,
-  onChange,
-  accept,
-  onImport,
-  importLabel = "Import data...",
-  colorForKind,
-  labelForKind,
-  searchable = false,
-}: {
+export interface DatasetSelectorProps {
   datasets: Dataset[];
   value: string | null;
   onChange: (id: string) => void;
@@ -87,7 +80,20 @@ export function DatasetSelector({
   labelForKind?: (kind: string) => string | undefined;
   /** Show a filter box at the top of the dropdown. */
   searchable?: boolean;
-}) {
+}
+
+/** Single-select dataset combobox built on Radix Popover (Radix Select can't host a search box with arrow-key nav). */
+export function DatasetSelector({
+  datasets,
+  value,
+  onChange,
+  accept,
+  onImport,
+  importLabel = "Import data...",
+  colorForKind,
+  labelForKind,
+  searchable = false,
+}: DatasetSelectorProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);

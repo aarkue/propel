@@ -53,8 +53,13 @@ function fromRustPetriNet(net: any): PetriNet {
 }
 
 /** The rust4pm JSON of `net`, e.g., to pass an edited net to a binding. Parallel arcs merge into
- *  one with the summed weight. Arcs or tokens on unknown nodes are dropped. */
-export function toRustPetriNet(net: PetriNet): RustPetriNet {
+ *  one with the summed weight. Arcs or tokens on unknown nodes are dropped. A net already in
+ *  rust4pm's shape is returned as is. */
+export function toRustPetriNet(net: PetriNet | RustPetriNet): RustPetriNet {
+  if (isRustPetriNet(net)) {
+    const r = net as RustPetriNet;
+    return { ...r, initial_marking: r.initial_marking ?? {}, final_marking: r.final_marking ?? {} };
+  }
   const n = normalizePetriNet(net);
   const placeIndex = new Map(n.places.map((p, i) => [p.id, i]));
   const transitionIndex = new Map(n.transitions.map((t, i) => [t.id, i]));

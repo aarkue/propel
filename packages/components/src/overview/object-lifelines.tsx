@@ -14,7 +14,9 @@ import {
 } from "../kit";
 import { useFitText } from "../kit/fit-label";
 import { useCanvasColors, useElementSize } from "../kit/hooks";
-import { useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
+import { type EngineViewProps, LoadGate, useLoad } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import { useViewerConfig, type ViewerConfig } from "../viewer/viewer-config";
 
 export interface LifelineEvent {
   id: string;
@@ -31,29 +33,38 @@ export interface Lifeline {
 export interface Lifelines {
   lifelines: Lifeline[];
   events: LifelineEvent[];
-  total: number;
+  /** How many objects the loaded window was taken from, shown as "of N". Without it, no hint. */
+  total?: number;
 }
 
 /** Which objects the host loaded: the first, middle or last to appear, consecutive by start. */
 export type LifelinesWindow = "start" | "middle" | "end";
 
 export interface ObjectLifelinesControls {
-  /** Only objects of this type; null for a share of every type. */
-  objectType?: string | null;
-  window?: LifelinesWindow;
+  /** Only objects of this type; null for a share of every type. Default null. */
+  objectType: string | null;
+  /** Which objects the host loads. Default "middle". */
+  window: LifelinesWindow;
 }
 
-export const DEFAULT_OBJECT_LIFELINES_CONTROLS: Required<ObjectLifelinesControls> = {
+export const DEFAULT_OBJECT_LIFELINES_CONTROLS: ObjectLifelinesControls = {
   objectType: null,
   window: "middle",
 };
 
-export interface ObjectLifelinesViewProps extends ViewerProps<Lifelines> {
-  /** The types the objects menu offers. */
-  objectTypes: string[];
-  controls?: ObjectLifelinesControls;
-  onControlsChange?: (next: ObjectLifelinesControls) => void;
+const ENGINE: readonly (keyof ObjectLifelinesControls)[] = ["objectType", "window"];
+
+interface ObjectLifelinesOptions {
+  /** The types the objects menu offers. Without them, the menu is hidden. */
+  objectTypes?: string[];
 }
+
+/** Props of {@link ObjectLifelinesView}. Both {@link ObjectLifelinesControls} are engine
+ *  parameters: the menus are interactive with `onControlsChange` or `load` unless pinned in
+ *  `controls` without `onControlsChange`, else plain text.
+ *  View-state keys: `objectType`, `window`. One `ViewStateProvider` serves one view. */
+export type ObjectLifelinesViewProps = EngineViewProps<Lifelines, ObjectLifelinesControls> &
+  ObjectLifelinesOptions;
 
 const ROW_H = 16;
 const LABEL_W = 150;
@@ -62,18 +73,49 @@ const ALL = "__all__";
 /**
  * One row per object from its first to its last event, a dot per event. Hovering an event rings it
  * in every row it touches, so the objects that meet in one event line up.
+ * Honors: colorOf, format.dateTime (or format.date).
  */
-export function ObjectLifelinesView({
+export function ObjectLifelinesView(props: ObjectLifelinesViewProps) {
+  const { data, load, controls: controlled, onControlsChange, defaultControls, ...rest } = props;
+  const [controls, set] = useControls(DEFAULT_OBJECT_LIFELINES_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const state = useLoad(data, load, controls, ENGINE);
+  const editable = onControlsChange !== undefined || load !== undefined;
+  return (
+    <LoadGate state={state} label="loading lifelines">
+      {(d) => (
+        <LifelinesBody
+          {...rest}
+          data={d}
+          controls={controls}
+          set={editable ? set : undefined}
+          fixed={(k) => isFixedControl(controlled, onControlsChange, k)}
+        />
+      )}
+    </LoadGate>
+  );
+}
+
+function LifelinesBody({
   data,
   objectTypes,
-  controls = DEFAULT_OBJECT_LIFELINES_CONTROLS,
-  onControlsChange,
+  controls,
+  set,
+  fixed,
   ...config
-}: ObjectLifelinesViewProps) {
-  const objectType = controls.objectType ?? null;
-  const win = controls.window ?? DEFAULT_OBJECT_LIFELINES_CONTROLS.window;
+}: ObjectLifelinesOptions &
+  ViewerConfig & {
+    data: Lifelines;
+    controls: ObjectLifelinesControls;
+    set?: (patch: Partial<ObjectLifelinesControls>) => void;
+    fixed: (k: keyof ObjectLifelinesControls) => boolean;
+  }) {
+  const { objectType, window: win } = controls;
   const cfg = useViewerConfig(config);
-  const date = cfg.format?.date ?? ((ms: number) => new Date(ms).toLocaleString());
+  const date = cfg.format?.dateTime ?? cfg.format?.date ?? ((ms: number) => new Date(ms).toLocaleString());
   const { ref: boxRef, size } = useElementSize<HTMLDivElement>();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const paint = useCanvasColors(canvasRef);
@@ -164,12 +206,6 @@ export function ObjectLifelinesView({
     }
   }, [data, width, height, lo, hi, plotW, hover, rowsOf, cfg.colorOf, paint, fitId]);
 
-  if (data.lifelines.length === 0) {
-    return (
-      <EmptyState icon={<PiRows />} title="No objects with events" description="Pick another object type." />
-    );
-  }
-
   const onMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - r.left;
@@ -207,7 +243,7 @@ export function ObjectLifelinesView({
   };
   const typeOptions: Option<string>[] = [
     { value: ALL, label: "All types", description: "Objects of any type that start at about the same time" },
-    ...objectTypes.map((t) => ({ value: t, label: t })),
+    ...(objectTypes ?? []).map((t) => ({ value: t, label: t })),
   ];
 
   return (
@@ -221,13 +257,15 @@ export function ObjectLifelinesView({
           </Flex>
         }
       >
-        <OptionMenu
-          label="Objects"
-          value={objectType ?? ALL}
-          options={typeOptions}
-          onChange={(v) => onControlsChange?.({ ...controls, objectType: v === ALL ? null : v })}
-          disabled={!onControlsChange}
-        />
+        {objectTypes && (
+          <OptionMenu
+            label="Objects"
+            value={objectType ?? ALL}
+            options={typeOptions}
+            onChange={(v) => set?.({ objectType: v === ALL ? null : v })}
+            readOnly={!set || fixed("objectType")}
+          />
+        )}
         <OptionMenu
           label="From"
           value={win}
@@ -240,37 +278,47 @@ export function ObjectLifelinesView({
             },
             { value: "end", label: "End of the log", description: "The last objects to appear" },
           ]}
-          onChange={(w) => onControlsChange?.({ ...controls, window: w })}
-          disabled={!onControlsChange}
+          onChange={(w) => set?.({ window: w })}
+          readOnly={!set || fixed("window")}
         />
       </Toolbar>
-      <div style={{ padding: "16px 16px 8px" }}>
-        <MetricRow>
-          <Metric
-            label="Objects shown"
-            value={fmtInt(data.lifelines.length)}
-            hint={`of ${fmtInt(data.total)}, consecutive by start`}
-          />
-          <Metric label="Events" value={fmtInt(data.events.length)} />
-          <Metric
-            label="From"
-            value={new Date(lo).toLocaleDateString()}
-            hint={`to ${new Date(hi).toLocaleDateString()}`}
-          />
-        </MetricRow>
-      </div>
-      <div
-        ref={boxRef}
-        style={{ flex: 1, minHeight: 0, overflow: "auto", position: "relative", padding: "0 0 16px" }}
-      >
-        <canvas
-          ref={canvasRef}
-          style={{ width, height, display: "block" }}
-          onMouseMove={onMove}
-          onMouseLeave={leave}
+      {data.lifelines.length === 0 ? (
+        <EmptyState
+          icon={<PiRows />}
+          title="No objects with events"
+          description="Pick another object type."
         />
-        {tooltip}
-      </div>
+      ) : (
+        <>
+          <div style={{ padding: "16px 16px 8px" }}>
+            <MetricRow>
+              <Metric
+                label="Objects shown"
+                value={fmtInt(data.lifelines.length)}
+                hint={data.total != null ? `of ${fmtInt(data.total)}, consecutive by start` : undefined}
+              />
+              <Metric label="Events" value={fmtInt(data.events.length)} />
+              <Metric
+                label="From"
+                value={new Date(lo).toLocaleDateString()}
+                hint={`to ${new Date(hi).toLocaleDateString()}`}
+              />
+            </MetricRow>
+          </div>
+          <div
+            ref={boxRef}
+            style={{ flex: 1, minHeight: 0, overflow: "auto", position: "relative", padding: "0 0 16px" }}
+          >
+            <canvas
+              ref={canvasRef}
+              style={{ width, height, display: "block" }}
+              onMouseMove={onMove}
+              onMouseLeave={leave}
+            />
+            {tooltip}
+          </div>
+        </>
+      )}
     </Flex>
   );
 }

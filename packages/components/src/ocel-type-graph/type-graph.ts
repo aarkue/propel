@@ -2,6 +2,7 @@ import { flattenColor, mix } from "../dfg/util/colors";
 import { layoutModel, type ModelLayout, type VizTransport } from "../viz";
 import type { ElementStyle, Point, Size, StyleOverrides, OcTypeGraph } from "../viz/types";
 import type { OcelTypeGraphEdge, OcelTypeGraphNode } from "./OcelTypeGraph";
+import type { EdgeRouting } from "../viewer/viewer-config";
 
 /** The visible types and relations as rust4pm's `OcTypeGraph`, with the component id behind each of
  *  its nodes and edges. */
@@ -14,6 +15,30 @@ export interface IndexedTypeGraph {
 /** A type graph laid out: the OcTypeGraph node and edge behind each graph node and edge, and the
  *  layout. */
 export type LaidTypeGraph = Pick<ModelLayout<"oc_type_graph">, "nodes" | "edges" | "layout">;
+
+/** The id of an edge without one: `<source>-><target>`, with `:<qualifier>` if it has one. */
+export function typeGraphEdgeId(e: Pick<OcelTypeGraphEdge, "source" | "target" | "qualifier">): string {
+  const pair = `${e.source}->${e.target}`;
+  return e.qualifier ? `${pair}:${e.qualifier}` : pair;
+}
+
+/** The nodes and edges of rust4pm's `OcTypeGraph` for {@link OcelTypeGraph}. Node ids are
+ *  `event:<label>` and `object:<label>`, edge ids from {@link typeGraphEdgeId}. */
+export function fromOcTypeGraph(g: OcTypeGraph): { nodes: OcelTypeGraphNode[]; edges: OcelTypeGraphEdge[] } {
+  const nodes: OcelTypeGraphNode[] = g.nodes.map((n) => ({
+    id: `${n.kind}:${n.label}`,
+    label: n.label,
+    kind: n.kind,
+    ...(n.count != null ? { count: n.count } : {}),
+  }));
+  const edges: OcelTypeGraphEdge[] = g.edges.flatMap((e) => {
+    const [source, target] = [nodes[e.source]?.id, nodes[e.target]?.id];
+    if (source === undefined || target === undefined) return [];
+    const edge = { source, target, ...(e.qualifier ? { qualifier: e.qualifier } : {}) };
+    return [{ id: typeGraphEdgeId(edge), ...edge }];
+  });
+  return { nodes, edges };
+}
 
 /** `nodes` and the `edges` between two of them as an `OcTypeGraph`. rust4pm draws an edge from an
  *  object type as O2O and one from an event type as E2O. */
@@ -29,7 +54,7 @@ export function toTypeGraph(nodes: OcelTypeGraphNode[], edges: OcelTypeGraphEdge
     const target = index.get(e.target);
     if (source === undefined || target === undefined) continue;
     graph.edges.push({ source, target, qualifier: e.qualifier ?? null });
-    edgeIds.push(e.id);
+    edgeIds.push(e.id ?? typeGraphEdgeId(e));
   }
   return { graph, nodeIds: nodes.map((n) => n.id), edgeIds };
 }
@@ -39,7 +64,7 @@ export function toTypeGraph(nodes: OcelTypeGraphNode[], edges: OcelTypeGraphEdge
 export function layoutTypeGraph(
   viz: VizTransport | undefined,
   graph: OcTypeGraph,
-  routing?: "diagonal" | "orthogonal",
+  routing?: EdgeRouting,
 ): Promise<LaidTypeGraph> {
   if (!viz) return Promise.resolve(rowsLayout(graph));
   return layoutModel(

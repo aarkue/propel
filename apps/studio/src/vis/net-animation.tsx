@@ -39,5 +39,6 @@ export const vis = defineResolvedVis({
   panelControlsBar: (controls, set, datasetId) => (
     <AlignmentModelBar value={controls} onChange={set} datasetId={datasetId} />
   ),
-  component: PetriNetAnimation,
+  // The vis controls are the model source, not the animation's playback controls.
+  component: ({ controls: _model, onControlsChange: _set, ...props }) => <PetriNetAnimation {...props} />,
 });

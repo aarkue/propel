@@ -5,7 +5,7 @@ import { type ComparedArc, type DfgComparison, DfgDiffViewer } from "@r4pm/compo
 const meta = {
   title: "Viewers/DFG Comparison",
   component: DfgDiffViewer,
-  parameters: { frame: { mode: "canvas", height: 620 }, docs: { story: { inline: true } } },
+  parameters: { frame: { mode: "canvas", height: 720 }, docs: { story: { inline: true } } },
 } satisfies Meta<typeof DfgDiffViewer>;
 export default meta;
 
@@ -82,7 +82,7 @@ const Y2022: [number, string[]][] = [
   [55, [CF, SF, IFN, AP, AJ]],
 ];
 
-/** Two years of a road traffic fine log on one layout: orange arcs are taken by a larger share of cases in B, blue by a smaller one. */
+/** Two years of a road traffic fine log. Orange arcs occur more often per case in 2022, blue arcs less often. */
 export const Default: StoryObj = {
   name: "DFG Comparison",
   render: () => <DfgDiffViewer data={compare("Fines of 2021", Y2021, "Fines of 2022", Y2022)} />,
@@ -99,7 +99,7 @@ export const WithNote: StoryObj = {
         "Created from 2022-07-01",
         Y2022,
       )}
-      note="Cases created in the last months of 2022 may still be running, so their later steps are underrepresented."
+      note="Cases created in late 2022 might still be running when the log ends."
     />
   ),
 };

@@ -1,15 +1,18 @@
+import { normalizeOCDeclareArcs } from "./arc-input";
 import type { OCDeclareArc } from "./index";
 import type { DeclareFlowModel } from "./model";
+import type { OcDeclareControls } from "./controls";
 import { constraintData, edgeVisible } from "./viz-layout";
 
 /** The view-state key under which `OCDeclareViewer` keeps the hidden (projected away) activities. */
-export const OC_DECLARE_HIDDEN_ACTIVITIES_KEY = "hiddenActivities";
+export const OC_DECLARE_HIDDEN_ACTIVITIES_KEY = "hiddenActivities" satisfies keyof OcDeclareControls;
 
 const isSynthetic = (name: string) => name.startsWith("<");
 
-/** `data` if it is an arc list, else none: a viewer can be handed other values, e.g., a saved model file. */
+/** `data` if it is an arc list (defaults filled in), else none: a viewer can be handed other
+ *  values, e.g., a saved model file. */
 export function arcList(data: unknown): OCDeclareArc[] {
-  return Array.isArray(data) ? (data as OCDeclareArc[]) : [];
+  return Array.isArray(data) ? normalizeOCDeclareArcs(data) : [];
 }
 
 const activitiesOf = (arcs: OCDeclareArc[]) => {

@@ -12,8 +12,10 @@ const MAX_QUALIFIERS_PER_PAIR = 8;
 const eventId = (name: string) => `event:${name}`;
 const objectId = (name: string) => `object:${name}`;
 
-function relationEdges(relations: OcelTypePairRelation[], kind: "e2o" | "o2o"): OcelTypeGraphEdge[] {
-  const edges: OcelTypeGraphEdge[] = [];
+type IdEdge = OcelTypeGraphEdge & { id: string };
+
+function relationEdges(relations: OcelTypePairRelation[], kind: "e2o" | "o2o"): IdEdge[] {
+  const edges: IdEdge[] = [];
   for (const r of relations) {
     const source = kind === "e2o" ? eventId(r.source_type) : objectId(r.source_type);
     const target = objectId(r.target_type);

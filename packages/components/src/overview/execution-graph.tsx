@@ -10,12 +10,19 @@ import {
   MetricRow,
   type Option,
   OptionMenu,
+  ReadOnlyValue,
   Toolbar,
   ToolbarDivider,
   useChartTooltip,
 } from "../kit";
-import { useViewerConfig, type ViewerProps } from "../viewer/viewer-config";
+import { useAsyncResult } from "../kit/hooks";
+import { LoadingState } from "../feedback/LoadingState";
+import { type EngineViewProps, LoadGate, useLoad } from "../viewer/loadable";
+import { isFixedControl, useControls } from "../viewer/view-state";
+import { useViewerConfig, type ViewerConfig } from "../viewer/viewer-config";
+import { layoutGraph } from "../viz";
 import type { Layout } from "../viz/types";
+import { executionGraphColumns, executionGraphRequest } from "./execution-graph-layout";
 
 export interface ExecutionEvent {
   id: string;
@@ -37,78 +44,133 @@ export interface ExecutionObject {
   distance: number;
 }
 
+/** One process execution (the engine's `get_execution_graph`). The view lays it out itself, with
+ *  rust4pm through `ViewerConfig.viz`, else in plain columns. */
 export interface ExecutionGraph {
   root: ExecutionObject;
   objects: ExecutionObject[];
+  /** Sorted by time. */
   events: ExecutionEvent[];
+  /** `from` and `to` index `events`. */
   edges: ExecutionEdge[];
   /** More objects were reachable than the object limit allows. */
   truncated: boolean;
   /** The events of all objects in the graph, also those beyond the event limit. */
   total_events: number;
-  layout: Layout;
 }
 
 export interface ExecutionGraphControls {
-  /** The start object's type; null for the host's choice. */
-  objectType?: string | null;
-  /** The start object; null for the host's choice. */
-  objectId?: string | null;
-  /** How many relation hops from the start object the graph reaches. */
+  /** The start object's type; null for the host's choice. Default null. */
+  objectType: string | null;
+  /** The start object; null for the host's choice. Default null. */
+  objectId: string | null;
+  /** How many relation hops from the start object the graph reaches. Default 2. */
   depth: number;
-  /** Long-lived types to include anyway. */
-  included?: string[];
+  /** Long-lived types to include anyway. Default none. */
+  included: string[];
 }
 
 export const DEFAULT_EXECUTION_GRAPH_CONTROLS: ExecutionGraphControls = {
   objectType: null,
   objectId: null,
   depth: 2,
+  included: [],
 };
 
-export interface ExecutionGraphViewProps extends ViewerProps<ExecutionGraph> {
-  /** The start object types to pick from, e.g., with their object counts as descriptions. */
-  objectTypeOptions: Option<string>[];
-  /** The objects of the start object type to pick from. */
-  objectOptions: Option<string>[];
+const ENGINE: readonly (keyof ExecutionGraphControls)[] = ["objectType", "objectId", "depth", "included"];
+
+interface ExecutionGraphOptions {
+  /** The start object types to pick from, e.g., with their object counts as descriptions. Default:
+   *  none, and the type menu is hidden. */
+  objectTypeOptions?: Option<string>[];
+  /** The objects of the start object type to pick from. Default: none, and the start object menu
+   *  is hidden. */
+  objectOptions?: Option<string>[];
   /** Long-lived types (e.g., master data), left out unless in `controls.included`. */
   longLived?: string[];
-  controls?: ExecutionGraphControls;
-  onControlsChange?: (next: ExecutionGraphControls) => void;
 }
+
+/** Props of {@link ExecutionGraphView}. All {@link ExecutionGraphControls} are engine parameters:
+ *  the menus are interactive with `onControlsChange` or `load` unless pinned in `controls` without
+ *  `onControlsChange`, else plain text. View-state keys:
+ *  the fields of `ExecutionGraphControls`. One `ViewStateProvider` serves one view. */
+export type ExecutionGraphViewProps = EngineViewProps<ExecutionGraph, ExecutionGraphControls> &
+  ExecutionGraphOptions;
 
 const PAD = 24;
 const LANE = 3;
+const EMPTY_LAYOUT: Layout = executionGraphColumns({ events: [], edges: [] });
 
 /**
  * One process execution: the events around a start object as a partial order. An arrow joins an
  * object's consecutive events and takes its object type's color, so parallel object lifecycles and
  * the events where they meet are visible at once.
+ * Honors: colorOf, format.dateTime (or format.date), format.duration, viz.
  */
-export function ExecutionGraphView({
+export function ExecutionGraphView(props: ExecutionGraphViewProps) {
+  const { data, load, controls: controlled, onControlsChange, defaultControls, ...rest } = props;
+  const [controls, set] = useControls(DEFAULT_EXECUTION_GRAPH_CONTROLS, {
+    controls: controlled,
+    onControlsChange,
+    defaultControls,
+  });
+  const state = useLoad(data, load, controls, ENGINE);
+  const editable = onControlsChange !== undefined || load !== undefined;
+  return (
+    <LoadGate state={state} label="loading the execution">
+      {(d) => (
+        <ExecutionGraphBody
+          {...rest}
+          data={d}
+          controls={controls}
+          set={editable ? set : undefined}
+          fixed={(k) => isFixedControl(controlled, onControlsChange, k)}
+        />
+      )}
+    </LoadGate>
+  );
+}
+
+function ExecutionGraphBody({
   data,
-  objectTypeOptions,
-  objectOptions,
+  objectTypeOptions = [],
+  objectOptions = [],
   longLived = [],
-  controls = DEFAULT_EXECUTION_GRAPH_CONTROLS,
-  onControlsChange,
+  controls,
+  set: update,
+  fixed,
   ...config
-}: ExecutionGraphViewProps) {
+}: ExecutionGraphOptions &
+  ViewerConfig & {
+    data: ExecutionGraph;
+    controls: ExecutionGraphControls;
+    set?: (patch: Partial<ExecutionGraphControls>) => void;
+    fixed: (k: keyof ExecutionGraphControls) => boolean;
+  }) {
   const cfg = useViewerConfig(config);
   const arrowId = `exec-arrow-${useId().replace(/[^\w-]/g, "")}`;
   const { show, hide, tooltip } = useChartTooltip();
   const [focusType, setFocusType] = useState<string | null>(null);
   const duration = cfg.format?.duration ?? formatDuration;
-  const date = cfg.format?.date ?? ((ms: number) => new Date(ms).toLocaleString());
+  const date = cfg.format?.dateTime ?? cfg.format?.date ?? ((ms: number) => new Date(ms).toLocaleString());
   const typeColor = (t: string) => cfg.colorOf?.("objectType", t) ?? "var(--gray-9)";
   const types = useMemo(() => [...new Set(data.objects.map((o) => o.object_type))].sort(), [data.objects]);
-  const { bounds } = data.layout;
+  const viz = cfg.viz;
+  const run = useMemo(
+    () => async (): Promise<Layout> =>
+      viz ? layoutGraph(viz, executionGraphRequest(data)) : executionGraphColumns(data),
+    [viz, data],
+  );
+  const { value: layout, error } = useAsyncResult(run);
+  const { bounds } = layout ?? EMPTY_LAYOUT;
   const w = bounds.max.x - bounds.min.x + 2 * PAD;
   const h = bounds.max.y - bounds.min.y + 2 * PAD;
   const tx = (x: number) => x - bounds.min.x + PAD;
   const ty = (y: number) => y - bounds.min.y + PAD;
   const span = data.events.length ? data.events[data.events.length - 1].time_ms - data.events[0].time_ms : 0;
-  const set = (patch: Partial<ExecutionGraphControls>) => onControlsChange?.({ ...controls, ...patch });
+  const set = (patch: Partial<ExecutionGraphControls>) => update?.(patch);
+  const readOnly = (k: keyof ExecutionGraphControls) => !update || fixed(k);
+  const leftOut = longLived.filter((t) => !controls.included.includes(t));
 
   return (
     <Flex direction="column" style={{ height: "100%", minHeight: 0 }}>
@@ -129,21 +191,25 @@ export function ExecutionGraphView({
           </Flex>
         }
       >
-        <OptionMenu
-          label="Type"
-          value={controls.objectType ?? data.root.object_type}
-          options={objectTypeOptions}
-          onChange={(objectType) => set({ objectType, objectId: null })}
-          disabled={!onControlsChange}
-        />
-        <OptionMenu
-          label="Start object"
-          value={data.root.id}
-          options={objectOptions}
-          onChange={(objectId) => set({ objectId })}
-          disabled={!onControlsChange}
-        />
-        <ToolbarDivider />
+        {objectTypeOptions.length > 0 && (
+          <OptionMenu
+            label="Type"
+            value={controls.objectType ?? data.root.object_type}
+            options={objectTypeOptions}
+            onChange={(objectType) => set({ objectType, objectId: null })}
+            readOnly={readOnly("objectType")}
+          />
+        )}
+        {objectOptions.length > 0 && (
+          <OptionMenu
+            label="Start object"
+            value={data.root.id}
+            options={objectOptions}
+            onChange={(objectId) => set({ objectId })}
+            readOnly={readOnly("objectId")}
+          />
+        )}
+        {(objectTypeOptions.length > 0 || objectOptions.length > 0) && <ToolbarDivider />}
         <OptionMenu
           label="Hops"
           value={String(controls.depth)}
@@ -161,42 +227,50 @@ export function ExecutionGraphView({
             { value: "3", label: "3", description: "Three steps of relations, can include many objects" },
           ]}
           onChange={(d) => set({ depth: Number(d) })}
-          disabled={!onControlsChange}
+          readOnly={readOnly("depth")}
         />
         {longLived.length > 0 && (
           <>
             <ToolbarDivider />
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger disabled={!onControlsChange}>
-                <button type="button" className="r4pm-option-trigger">
-                  <span style={{ color: "var(--gray-10)" }}>Left out</span>
-                  <span style={{ color: "var(--gray-12)", fontWeight: 500 }}>
-                    {longLived.filter((t) => !controls.included?.includes(t)).join(", ") || "none"}
-                  </span>
-                  <PiCaretDown style={{ color: "var(--gray-9)" }} />
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content size="2">
-                <DropdownMenu.Label>Long-lived types, related to many objects</DropdownMenu.Label>
-                {longLived.map((t) => (
-                  <DropdownMenu.CheckboxItem
-                    key={t}
-                    checked={!controls.included?.includes(t)}
-                    onCheckedChange={(leftOut) => {
-                      const rest = (controls.included ?? []).filter((x) => x !== t);
-                      set({ included: leftOut ? rest : [...rest, t] });
-                    }}
-                  >
-                    Leave out {t}
-                  </DropdownMenu.CheckboxItem>
-                ))}
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
+            {readOnly("included") ? (
+              <ReadOnlyValue label="Left out" value={leftOut.join(", ") || "none"} />
+            ) : (
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger>
+                  <button type="button" className="r4pm-option-trigger">
+                    <span style={{ color: "var(--gray-10)" }}>Left out</span>
+                    <span style={{ color: "var(--gray-12)", fontWeight: 500 }}>
+                      {leftOut.join(", ") || "none"}
+                    </span>
+                    <PiCaretDown style={{ color: "var(--gray-9)" }} />
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content size="2">
+                  <DropdownMenu.Label>Long-lived types, related to many objects</DropdownMenu.Label>
+                  {longLived.map((t) => (
+                    <DropdownMenu.CheckboxItem
+                      key={t}
+                      checked={!controls.included.includes(t)}
+                      onCheckedChange={(out) => {
+                        const others = controls.included.filter((x) => x !== t);
+                        set({ included: out ? others : [...others, t] });
+                      }}
+                    >
+                      Leave out {t}
+                    </DropdownMenu.CheckboxItem>
+                  ))}
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            )}
           </>
         )}
       </Toolbar>
       {data.events.length === 0 ? (
         <EmptyState icon={<PiGraph />} title="No events" description="This object has no events." />
+      ) : error ? (
+        <EmptyState icon={<PiGraph />} title="Could not lay out the execution" description={String(error)} />
+      ) : !layout ? (
+        <LoadingState label="laying out the execution" />
       ) : (
         <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 16 }}>
           <Flex direction="column" gap="4">
@@ -257,7 +331,7 @@ export function ExecutionGraphView({
                   ))}
                 </defs>
                 {data.edges.map((e, i) => {
-                  const pts = data.layout.edges[i]?.points ?? [];
+                  const pts = layout.edges[i]?.points ?? [];
                   if (pts.length < 2) return null;
                   return e.object_types.map((t, k) => {
                     const off = (k - (e.object_types.length - 1) / 2) * LANE;
@@ -276,7 +350,7 @@ export function ExecutionGraphView({
                   });
                 })}
                 {data.events.map((ev, i) => {
-                  const pl = data.layout.nodes[i];
+                  const pl = layout.nodes[i];
                   if (!pl) return null;
                   const { center: c, size: s } = pl;
                   const evTypes = [...new Set(ev.objects.map((o) => o[0]))].sort();

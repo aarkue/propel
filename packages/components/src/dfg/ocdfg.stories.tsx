@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { OCDFGViewer, type OcDfg } from "@r4pm/components";
+import { OCDFGViewer, type OcDfg, type OcDfgInput } from "@r4pm/components";
 import type { OcelDfPerformance } from "./util/performance-types";
 import "@r4pm/components/styles.css";
 
@@ -92,4 +92,30 @@ export const OCDFG: StoryObj = {
 export const OCDFGPerformance: StoryObj = {
   name: "With performance",
   render: () => <OCDFGViewer data={ocSample} performance={ocPerformance} objectCounts={objectCounts} />,
+};
+
+const ocNamesOnly: OcDfgInput = {
+  object_type_to_dfg: {
+    order: {
+      activities: ["place order", "confirm order", "ship"],
+      directly_follows_relations: [
+        ["place order", "confirm order"],
+        ["confirm order", "ship"],
+      ],
+    },
+    item: {
+      activities: ["pick item", "pack item", "ship"],
+      directly_follows_relations: [
+        ["pick item", "pack item"],
+        ["pack item", "ship"],
+      ],
+    },
+  },
+};
+
+/** Names and arcs per object type, without counts or start and end activities: no terminals, no
+ *  counts, every arc shown. */
+export const OCDFGNamesOnly: StoryObj = {
+  name: "Names only",
+  render: () => <OCDFGViewer data={ocNamesOnly} />,
 };

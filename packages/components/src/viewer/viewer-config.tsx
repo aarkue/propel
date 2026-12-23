@@ -27,6 +27,11 @@ export interface ViewerTarget {
 
 export type ColorResolver = (scope: string, key: string) => string | undefined;
 
+/** A color callback bound to one scope: it gets the key only (an activity name or an object type;
+ *  each prop says which) and returns a CSS color. Build one from a {@link ColorResolver} with
+ *  `(key) => colorOf("activity", key)`, or use `useColorOf(scope)` in a component. */
+export type KeyColorResolver = (key: string) => string;
+
 // Tuned so typical activity/object-type names spread to distinct colors instead of clustering.
 const HASH_SEED = 0x0101cedc;
 
@@ -76,8 +81,11 @@ export const colorForKey: ColorResolver = (scope, key) => colorForSeed(`${scope}
 export type AlignmentStyle = "trace" | "deviation";
 
 export interface ViewerFormat {
+  /** Number formatter. Not yet used by the built-in viewers. */
   number?: (n: number) => string;
   date?: (ms: number) => string;
+  /** Date-time formatter, for views that show a time of day; falls back to `date`. */
+  dateTime?: (ms: number) => string;
   duration?: (ms: number) => string;
 }
 
@@ -85,8 +93,8 @@ export interface ViewerAction {
   id: string;
   label: string;
   icon?: ComponentType<{ size?: number }>;
-  /** Limit to a target scope (e.g. only "activity"); undefined = any element. */
-  scope?: string;
+  /** Limit to one or more target scopes (e.g., "activity"); undefined = any element. */
+  scope?: string | string[];
   run: (target: ViewerTarget) => void;
 }
 
@@ -103,12 +111,18 @@ export interface ViewerConfig {
   viz?: VizTransport;
   /** How rust4pm routes the edges of process maps (DFG, OC-DFG, OCEL type graph). Unset keeps each
    *  model's default. */
-  routing?: "diagonal" | "orthogonal";
+  routing?: EdgeRouting;
 }
+
+/** Flow direction of a laid-out graph: top to bottom or left to right. */
+export type LayoutDirection = "TB" | "LR";
+
+/** How rust4pm routes graph edges: straight diagonal segments or axis-aligned ones. */
+export type EdgeRouting = "diagonal" | "orthogonal";
 
 export interface ViewerProps<T> extends ViewerConfig {
   data: T;
-  /** Source object handle id, for drill-down. */
+  /** Opaque host id passed through for drill-down; the viewers do not read it. */
   handle?: string;
 }
 
@@ -126,9 +140,15 @@ export function ViewerConfigProvider({ value, children }: { value: ViewerConfig;
  *  merges field-by-field. */
 export function useViewerConfig(props: ViewerConfig): ViewerConfig {
   const ctx = useContext(ViewerConfigContext);
+  const resolve = props.colorOf ?? ctx.colorOf;
+  // Own memo so the resolver keeps its identity when other config fields change.
+  const colorOf = useMemo<ColorResolver>(
+    () => (resolve ? (scope, key) => resolve(scope, key) ?? colorForKey(scope, key) : colorForKey),
+    [resolve],
+  );
   return useMemo(
     () => ({
-      colorOf: props.colorOf ?? ctx.colorOf ?? colorForKey,
+      colorOf,
       actions: props.actions ?? ctx.actions,
       onSelect: props.onSelect ?? ctx.onSelect,
       onElementContextMenu: props.onElementContextMenu ?? ctx.onElementContextMenu,
@@ -139,7 +159,7 @@ export function useViewerConfig(props: ViewerConfig): ViewerConfig {
     }),
     [
       ctx,
-      props.colorOf,
+      colorOf,
       props.actions,
       props.onSelect,
       props.onElementContextMenu,
